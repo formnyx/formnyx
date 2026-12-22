@@ -1,0 +1,136 @@
+import { Hono } from "hono";
+import { ZodError } from "zod";
+import { api } from "./admin";
+import { publicApp } from "./public";
+import { Problem, uuid, ready, type Runtime } from "./core";
+
+export const app = new Hono<Runtime>();
+app.use("*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header(
+    "Content-Security-Policy",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+  );
+  await next();
+});
+app.onError((err, c) => {
+  const e =
+    err instanceof Problem
+      ? err
+      : err instanceof ZodError
+        ? new Problem(422, "VALIDATION_FAILED", err.issues[0]?.message)
+        : new Problem(
+            503,
+            "TEMPORARILY_UNAVAILABLE",
+            "Could not complete the request. Try again.",
+          );
+  if (e.status === 503)
+    console.error(JSON.stringify({ error: err.name, code: e.code }));
+  const error = {
+    code: e.code,
+    message: e.message,
+    fields: e.fields,
+    requestId: uuid(),
+  };
+  if (
+    c.req.header("accept")?.includes("text/html") &&
+    !c.req.path.startsWith("/api/") &&
+    !c.req.header("content-type")?.startsWith("application/json")
+  ) {
+    const message = [e.message, ...Object.values(e.fields ?? {})]
+      .join(" ")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;");
+    return c.html(
+      `<!doctype html><html lang="en"><title>Formnyx</title><main><h1>Unable to submit</h1><p>${message}</p><p>Return to the form to review your response.</p></main></html>`,
+      e.status as 400,
+    );
+  }
+  return c.json({ error }, e.status as 400);
+});
+app.get("/healthz", async (c) => {
+  const row = await c.env.DB.prepare(
+    "SELECT maintenance,owner FROM installation WHERE id=1",
+  ).first();
+  const ok =
+    !!row &&
+    !row.maintenance &&
+    !!c.env.APP_MASTER_KEY &&
+    !!(row.owner || c.env.BOOTSTRAP_SECRET);
+  return c.json({ ready: ok }, ok ? 200 : 503);
+});
+app.route("/api/v1", api);
+app.route("/", publicApp);
+for (const path of ["/app", "/setup", "/login", "/invite", "/recover"])
+  app.get(path, (c) => c.env.ASSETS.fetch(new URL("/", c.req.url)));
+app.notFound((c) =>
+  c.json(
+    { error: { code: "NOT_FOUND", message: "Not found", requestId: uuid() } },
+    404,
+  ),
+);
+
+async function processEvent(env: Env, id: string) {
+  // Internal assignment and completion commit together. Only the first consumer can change a pending event.
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE submissions SET assignee=(SELECT json_extract(config,'$.autoAssign') FROM versions WHERE id=submissions.version),rev=rev+1
+    WHERE id=? AND rev=1 AND deleted IS NULL AND test=0 AND assignee IS NULL AND ${ready}
+    AND EXISTS(SELECT 1 FROM events WHERE id=? AND state='pending')
+    AND EXISTS(SELECT 1 FROM members m JOIN versions v ON v.id=submissions.version WHERE m.project=submissions.project AND m.user=json_extract(v.config,'$.autoAssign') AND m.role!='viewer')`,
+    ).bind(id, id),
+    env.DB.prepare(
+      `UPDATE events SET state=CASE WHEN changes()=1 THEN 'complete' ELSE 'cancelled' END WHERE id=? AND state='pending' AND ${ready}`,
+    ).bind(id),
+  ]);
+}
+export default {
+  fetch: app.fetch,
+  async queue(batch, env) {
+    for (const message of batch.messages) {
+      const data = message.body as { v: number; eventId: string };
+      if (data?.v === 1 && typeof data.eventId === "string") {
+        if (data.eventId === "probe")
+          await env.DB.prepare(
+            "UPDATE installation SET probe_received=? WHERE maintenance=0",
+          )
+            .bind(Date.now())
+            .run();
+        else await processEvent(env, data.eventId);
+      }
+      message.ack();
+    }
+  },
+  async scheduled(_, env) {
+    const now = Date.now();
+    const [r] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE installation SET last_cron=? WHERE maintenance=0`,
+      ).bind(now),
+      env.DB.prepare(
+        `DELETE FROM dedupe WHERE rowid IN (SELECT rowid FROM dedupe WHERE expires<=? ORDER BY expires LIMIT 25) AND ${ready}`,
+      ).bind(now),
+      env.DB.prepare(
+        `DELETE FROM submissions WHERE id IN (SELECT id FROM submissions WHERE purge_after<=? ORDER BY purge_after LIMIT 10) AND ${ready}`,
+      ).bind(now),
+    ]);
+    if (!r.meta.changes) return;
+    const due = await env.DB.prepare(
+      "SELECT id FROM events WHERE state='pending' AND due<=? ORDER BY due LIMIT 10",
+    )
+      .bind(now)
+      .all<{ id: string }>();
+    if (due.results.length)
+      await env.JOBS.sendBatch(
+        due.results.map((e) => ({ body: { v: 1, eventId: e.id } })),
+      );
+    const probe = await env.DB.prepare(
+      "UPDATE installation SET probe_sent=? WHERE probe_received IS NULL AND (probe_sent IS NULL OR probe_sent<?) AND maintenance=0",
+    )
+      .bind(now, now - 900000)
+      .run();
+    if (probe.meta.changes) await env.JOBS.send({ v: 1, eventId: "probe" });
+  },
+} satisfies ExportedHandler<Env>;

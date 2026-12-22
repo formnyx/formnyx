@@ -1,0 +1,48 @@
+{
+  "name": "formnyx",
+  "version": "0.1.0",
+  "description": "Independent form studio and submission inbox for Cloudflare Workers",
+  "scripts": {
+    "setup": "node scripts/setup.mjs && wrangler types && wrangler d1 migrations apply DB --local",
+    "dev": "vite --strictPort",
+    "test:browser": "node tests/browser.mjs",
+    "format": "prettier --write src shared worker scripts tests vite.config.ts",
+    "build": "wrangler types && tsc && vite build",
+    "test": "node --test tests/*.test.mjs",
+    "check": "npm test && npm run build && wrangler deploy --dry-run",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/formnyx/formnyx.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/formnyx/formnyx/issues"
+  },
+  "homepage": "https://github.com/formnyx/formnyx#readme",
+  "dependencies": {
+    "better-auth": "1.7.31",
+    "hono": "5.0.4",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "1.72.3",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "wrangler": "4.176.2"
+  },
+  "private": true
+}
