@@ -1,3 +1,4 @@
+import { evaluate } from "../shared/rules";
 import { Hono } from "hono";
 import { normalize, type Config, type Field } from "../shared/form";
 import {
@@ -26,13 +27,13 @@ function page(title: string, content: string, theme = "system") {
 function control(f: Field) {
   const id = esc(f.key),
     label = esc(f.label) + (f.required ? " *" : ""),
-    attrs = `name="${id}" id="${id}" ${f.required ? "required" : ""}`;
+    attrs = `name="${id}" id="field-${id}" ${f.required ? "required" : ""}`;
   if (["radio", "checkbox_group"].includes(f.type))
     return `<fieldset><legend>${label}</legend>${f.options?.map((o) => `<label><input type="${f.type === "radio" ? "radio" : "checkbox"}" name="${id}" value="${esc(o)}" ${f.type === "radio" && f.required ? "required" : ""}> ${esc(o)}</label>`).join("")}</fieldset>`;
   if (["checkbox", "consent"].includes(f.type))
     return `<label><input type="checkbox" ${attrs}> ${label}</label>`;
   return (
-    `<label for="${id}">${label}</label>` +
+    `<label for="field-${id}">${label}</label>` +
     (f.type === "textarea"
       ? `<textarea rows="5" ${attrs}></textarea>`
       : f.type === "select"
@@ -79,7 +80,7 @@ for (const path of ["s", "embed"]) {
     if (embed)
       c.header(
         "Content-Security-Policy",
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors https:",
+        "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors https:",
       );
     return c.html(
       page(
@@ -88,7 +89,7 @@ for (const path of ["s", "embed"]) {
   <input type="hidden" name="_form_version" value="${form.version}"><input type="hidden" name="_form_nonce" value="${uuid()}">
   ${embed ? '<input type="hidden" name="_form_embed" value="1">' : ""}
   <input hidden name="_form_hp" autocomplete="off" tabindex="-1">
-  ${config.fields.map(control).join("")}<button>${esc(config.submit)}</button></form><p><small>Powered by Formnyx</small></p>`,
+  ${config.fields.map(control).join("")}<button>${esc(config.submit)}</button></form><button id="stop" type="button" hidden>Stop retrying</button><p role="status" id="result" tabindex="-1" data-success="${esc(config.success)}"></p><script src="/submit.js" defer></script><p><small>Powered by Formnyx</small></p>`,
         config.theme,
       ),
     );
@@ -238,6 +239,7 @@ publicApp.post("/f/:id", async (c) => {
     );
   const id = uuid(),
     now = Date.now();
+  const plan = evaluate(config.rules, JSON.parse(payload));
   const statements = [];
   if (digest)
     statements.push(
@@ -253,12 +255,14 @@ publicApp.post("/f/:id", async (c) => {
   statements.push(
     sql(
       c,
-      `INSERT INTO submissions(id,project,form,version,test,payload,created)
- SELECT ?,project,id,version,0,?,? FROM forms WHERE id=? AND status='active' AND version=? AND rev=? AND ${ready}
+      `INSERT INTO submissions(id,project,form,version,test,payload,created,status,tags)
+ SELECT ?,project,id,version,0,?,?,?,? FROM forms WHERE id=? AND status='active' AND version=? AND rev=? AND ${ready}
  AND NOT EXISTS(SELECT 1 FROM dedupe WHERE form=? AND digest=?)`,
       id,
       payload,
       now,
+      plan.status,
+      JSON.stringify(plan.tags),
       form.id,
       form.version,
       form.rev,

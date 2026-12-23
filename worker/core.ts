@@ -4,6 +4,7 @@ export type Runtime = {
   Bindings: Env;
   Variables: {
     user: string;
+    sessionId: string;
     fresh: boolean;
     instance: string;
     owner: string | null;

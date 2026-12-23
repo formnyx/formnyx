@@ -1,5 +1,21 @@
 # Verification record
 
+## 23 December 2026 · Isolated development candidate
+
+| Environment | Exercise | Result |
+|---|---|---|
+| Windows, Node 24 | Eight tests, generated Worker types, TypeScript, Vite bundles and Wrangler dry run | PASS |
+| Node with SQLite and mocked providers | Rolled back insertion, test exclusion, scope, duplicate queue wake, stale lease, stale fence, trash and disabled destinations. Slack path, no redirects, email address change, unknown results and throttling | PASS |
+| Local Wrangler and headless Edge | All seven migrations, workspace, mobile HTML, duplicate storm, trash, viewer permissions, vault baseline and changes, stale ack, revoked device | PASS |
+| Local Edge | Dropped a committed 201. The automatic second request used the original nonce and returned 200. New published rule revision added the expected tag and status. A stale two-row edit updated neither row, then a fresh edit changed both | PASS |
+| Local separate browser contexts | Sign out other device, single-use offline recovery, old session and password rejected, new login succeeds | PASS |
+| Windows Python 3.14 | Three offline tests for durable progress before ack, purge, rollback on gap, wrong scope and changed epoch | PASS |
+| Cloudflare Free sandbox | Initial cron and queue probe observed in D1. One synthetic submission produced one completed assignment | PASS |
+| Cloudflare Free sandbox | Applied migrations 0004–0007. Reused the original synthetic key twice after upgrade, obtained HTTP 200 twice and found one original record. Hosted Edge login and inbox succeeded | PASS |
+| Hosted Worker and Python companion | Default urllib client encountered a Cloudflare 1010 rejection. After adding the product User-Agent, synced twice over HTTPS, reopened SQLite offline, checked integrity and one original synthetic response, revoked the test device, confirmed 401 and restored the prior capture setting | PASS |
+
+Reproduce the local suites using the [README](../README.md). Provider tests send no external messages. This record covers the named checks only. Costs under load, provider delivery, fresh-account provisioning, cross-platform restore, security review and public release approval remain open.
+
 ## 22 December 2026 · Development build
 
 | Environment | Exercise | Result |

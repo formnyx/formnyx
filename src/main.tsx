@@ -1,3 +1,6 @@
+import { Notifications } from "./notifications";
+import { Account } from "./account";
+import { Vault } from "./vault";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -53,6 +56,9 @@ async function logout() {
 function SignIn({ claim }: { claim: boolean }) {
   const [error, fail] = useState(""),
     [busy, wait] = useState(false),
+    [recover, reset] = useState(
+      !claim && !invite && location.pathname === "/recover",
+    ),
     [join, register] = useState(!!invite);
   return (
     <main className="welcome">
@@ -97,7 +103,8 @@ function SignIn({ claim }: { claim: boolean }) {
             fail("");
             const data = Object.fromEntries(new FormData(e.currentTarget));
             try {
-              if (claim) await api("/setup/claim", "POST", data);
+              if (recover) await api("/auth/recover", "POST", data);
+              else if (claim) await api("/setup/claim", "POST", data);
               else if (join)
                 await api("/auth/join", "POST", { ...data, proof: invite });
               if (!claim)
@@ -130,22 +137,30 @@ function SignIn({ claim }: { claim: boolean }) {
               ? "Create your workspace"
               : join
                 ? "Join your team"
-                : "Welcome back"}
+                : recover
+                  ? "Reset your password"
+                  : "Welcome back"}
           </h2>
           <p>
             {claim
               ? "Claim this installation with your bootstrap secret and create the owner account."
-              : "Sign in to access your forms and responses."}
+              : recover
+                ? "Enter your saved code and a new password. This consumes the code, ends all sessions and revokes your backup devices."
+                : "Sign in to access your forms and responses."}
           </p>
-          {claim && (
+          {(claim || recover) && (
             <label>
-              Bootstrap secret
+              {recover ? "Recovery code" : "Bootstrap secret"}
               <input
                 type="password"
                 name="proof"
                 required
                 autoComplete="off"
-                placeholder="From your deployment settings"
+                placeholder={
+                  recover
+                    ? "From your offline copy"
+                    : "From your deployment settings"
+                }
               />
             </label>
           )}
@@ -173,7 +188,9 @@ function SignIn({ claim }: { claim: boolean }) {
               minLength={12}
               maxLength={128}
               required
-              autoComplete={claim || join ? "new-password" : "current-password"}
+              autoComplete={
+                claim || join || recover ? "new-password" : "current-password"
+              }
               placeholder="At least 12 characters"
             />
           </label>
@@ -189,9 +206,22 @@ function SignIn({ claim }: { claim: boolean }) {
                 ? "Create workspace"
                 : join
                   ? "Join workspace"
-                  : "Sign in"}
+                  : recover
+                    ? "Reset and sign in"
+                    : "Sign in"}
             <ArrowRight />
           </button>
+          {!claim && !invite && (
+            <button
+              type="button"
+              onClick={() => {
+                fail("");
+                reset(!recover);
+              }}
+            >
+              {recover ? "Back to sign in" : "Use a recovery code"}
+            </button>
+          )}
           {invite && (
             <button type="button" onClick={() => register(!join)}>
               {join ? "I already have an account" : "Create an account"}
@@ -277,8 +307,14 @@ function Dashboard({
     { name: "Forms", icon: Layers },
     { name: "Inbox", icon: InboxIcon },
     { name: "Analytics", icon: BarChart3 },
-    ...(manager ? [{ name: "Members", icon: Users }] : []),
+    ...(manager
+      ? [
+          { name: "Members", icon: Users },
+          { name: "Alerts", icon: Activity },
+        ]
+      : []),
     ...(me.owner ? [{ name: "Safety Net", icon: Activity }] : []),
+    { name: "Account", icon: ShieldCheck },
   ];
   async function createProject(org: boolean) {
     const name = prompt(org ? "Organization name" : "Project name");
@@ -425,6 +461,8 @@ function Dashboard({
               ))}
             </div>
           ))}
+        {tab === "Alerts" && <Notifications root={root} owner={owner} />}
+        {tab === "Account" && <Account />}
         {tab === "Inbox" && (
           <Inbox project={project} members={members} manager={manager} />
         )}
@@ -527,6 +565,8 @@ function Dashboard({
                 : "Not observed"}
             </p>
             <p>Pending assignments · {health?.pending ?? "Unknown"}</p>
+            <hr />
+            <Vault key={project.org} project={project} />
             <hr />
             <h3>Data protection</h3>
             <p>

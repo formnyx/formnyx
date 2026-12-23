@@ -32,6 +32,8 @@ export type Entry = {
   payload: Record<string, unknown>;
   status: string;
   unread: number;
+  tags: string[];
+  assignee: string | null;
   rev: number;
   test: number;
   deleted: number | null;

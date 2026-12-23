@@ -538,8 +538,20 @@ dialog {
 .entry b {
   margin-bottom: 4px;
 }
+.panel .row:has(> .entry) {
+  flex-wrap: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.panel .row:last-child:has(> .entry),
 .entry:last-child {
   border: none;
+}
+.entry {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.entry > small {
+  max-width: 135px;
 }
 .panel + .row {
   margin-top: 16px;
@@ -595,6 +607,7 @@ dialog > p {
   border-bottom: 1px solid var(--line);
 }
 .tabs {
+  overflow-x: auto;
   padding-block: 8px;
 }
 .tabs button {

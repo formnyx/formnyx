@@ -41,11 +41,20 @@ if (!response.ok) throw new Error(receipt.error?.message ?? 'Check the request')
 
 ```sh
 npm run check
+python -m unittest discover -s tests
 npx playwright install chromium
 npm run test:browser
 ```
 
 Run `npm run setup` first. For installed Microsoft Edge, set `BROWSER_CHANNEL=msedge` in your environment instead of installing Chromium. Browser tests use an isolated local D1 directory under `.wrangler`, synthetic data, and port 5273. Never aim them at a real installation.
+
+## Using this build
+
+- Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Use a recovery code** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
+- **Members** creates private bearer invitations valid for 24 hours. Anyone who has the link can attempt to join. No address verification is implied. Managers control drafts and exports, operators process responses, and viewers see live response data. Grant viewer access only to people allowed to see every submitted field in the project.
+- In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
+- Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Search covers 30 days. Exports cover one page at a time and can contain personal data.
+- **Alerts** and **Safety Net** are optional. See the [operations guide](OPERATIONS.md) before enabling either.
 
 ## Disposable Cloudflare installation
 

@@ -94,6 +94,7 @@ function Input({ field: f }: { field: Field }) {
     </label>
   );
 }
+import { Rules } from "./rules";
 export function Studio({
   initial,
   members,
@@ -110,6 +111,15 @@ export function Studio({
     [err, error] = useState(""),
     [busy, wait] = useState(false),
     [tab, open] = useState("Build");
+  const [history, versions] = useState<
+    { id: string; created: number; config: string }[]
+  >([]);
+  useEffect(() => {
+    if (tab === "History")
+      api<{ items: typeof history }>("/forms/" + form.id + "/versions")
+        .then((r) => versions(r.items))
+        .catch((e) => error(message(e)));
+  }, [tab, form.id]);
   const [conflict, block] = useState(false);
   const lock = useRef(false),
     dirty = JSON.stringify(d) !== JSON.stringify(form.draft);
@@ -218,7 +228,13 @@ export function Studio({
         </button>
         <button
           className="primary"
-          disabled={busy || dirty || conflict || (d.hosted && !d.fields.length)}
+          disabled={
+            form.status === "archived" ||
+            busy ||
+            dirty ||
+            conflict ||
+            (d.hosted && !d.fields.length)
+          }
           onClick={() => action("publish")}
         >
           <Send />
@@ -237,7 +253,7 @@ export function Studio({
         </div>
       )}
       <div className="tabs">
-        {["Build", "Settings", "Share", "Test"].map((x) => (
+        {["Build", "Settings", "Rules", "Share", "Test", "History"].map((x) => (
           <button
             className={tab === x ? "selected" : ""}
             key={x}
@@ -441,6 +457,39 @@ export function Studio({
               </label>
             </div>
           )}
+          {tab === "Rules" && <Rules draft={d} update={update} />}
+          {tab === "History" && (
+            <div className="stack">
+              <h3>Published versions</h3>
+              <p>
+                Restore a version into the draft and review it before
+                publishing. The live version stays in place.
+              </p>
+              {!history.length && <small>No published versions yet.</small>}
+              {history.map((h) => (
+                <div key={h.id} className="panel stack">
+                  <b>{JSON.parse(h.config).name}</b>
+                  <small>
+                    {new Date(h.created).toLocaleString()}{" "}
+                    {form.version === h.id ? "· Current" : ""}
+                  </small>
+                  <button
+                    disabled={busy || conflict}
+                    onClick={() => {
+                      if (confirm("Replace this draft with a saved version?")) {
+                        set(JSON.parse(h.config));
+                        error("");
+                        select(0);
+                        open("Build");
+                      }
+                    }}
+                  >
+                    Restore as draft
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           {tab === "Share" && (
             <div className="stack">
               <h3>Share form</h3>
@@ -475,14 +524,37 @@ export function Studio({
                       value={`<iframe title="Form" src="${origin}/embed/${form.public}" width="100%" height="700" loading="lazy"></iframe>`}
                     />
                   )}
-                  <button
-                    disabled={dirty || busy}
-                    onClick={() =>
-                      action(form.status === "active" ? "pause" : "resume")
-                    }
-                  >
-                    {form.status === "active" ? "Pause" : "Resume"} collection
-                  </button>
+                  {form.status !== "archived" && (
+                    <button
+                      disabled={dirty || busy}
+                      onClick={() =>
+                        action(form.status === "active" ? "pause" : "resume")
+                      }
+                    >
+                      {form.status === "active" ? "Pause" : "Resume"} collection
+                    </button>
+                  )}
+                  {["active", "archived"].includes(form.status) && (
+                    <button
+                      disabled={dirty || busy}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            form.status === "active"
+                              ? "Archive and stop collecting responses?"
+                              : "Restore to paused state?",
+                          )
+                        )
+                          action(
+                            form.status === "active" ? "archive" : "unarchive",
+                          );
+                      }}
+                    >
+                      {form.status === "active"
+                        ? "Archive form"
+                        : "Unarchive form"}
+                    </button>
+                  )}
                 </>
               )}
             </div>

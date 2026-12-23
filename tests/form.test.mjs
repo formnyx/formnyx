@@ -1,3 +1,4 @@
+import { evaluate, rule } from "../shared/rules.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalize, canonical } from "../shared/form.ts";
@@ -10,6 +11,31 @@ const config = {
     { key: "tags", type: "checkbox_group", options: ["a", "b"] },
   ],
 };
+test("rules match typed inputs in order, deduplicate tags and ignore absent keys", () => {
+  const base = {
+    field: "rating",
+    op: "above",
+    value: "2",
+    action: "tag",
+    target: "review",
+  };
+  const update = {
+    field: "agree",
+    op: "exists",
+    value: "",
+    action: "status",
+    target: "in_progress",
+  };
+  const rules = [base, base, update, { ...update, target: "resolved" }].map(
+    (x) => rule.parse(x),
+  );
+  assert.deepEqual(evaluate(rules, { rating: 3, agree: false }), {
+    matched: [1, 2, 3, 4],
+    tags: ["review"],
+    status: "resolved",
+  });
+  assert.deepEqual(evaluate(rules, { rating: "3" }).matched, []);
+});
 test("identical HTML and JSON normalize identically", () => {
   const html = normalize(
     config,

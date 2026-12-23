@@ -171,6 +171,210 @@ try {
     0,
   );
   console.log("Viewer export denial and immediate revocation passed");
+  const org = (await (await ctx.get(path + "/me")).json()).projects[0].org;
+  const orgVault = "/organizations/" + org + "/vault";
+  const headers = { Origin: base };
+  assert.equal(
+    (
+      await ctx.patch(path + orgVault, { data: { enabled: true }, headers })
+    ).status(),
+    200,
+  );
+  const device = await (
+    await request(orgVault + "/devices", { label: "Browser test" })
+  ).json();
+  const bearer = { Authorization: "Bearer " + device.token };
+  const vault = async (route, data) =>
+    fetch(path + "/vault/" + route, {
+      headers: { ...bearer, "Content-Type": "application/json" },
+      method: data ? "POST" : "GET",
+      body: data ? JSON.stringify(data) : undefined,
+    });
+  const state = await (await vault("state")).json();
+  assert.equal(state.orgId, org);
+  const original = await (
+    await vault("baseline?epoch=" + state.epoch + "&startHead=0")
+  ).json();
+  assert.equal(original.items.length, 2);
+  const form = (await (await ctx.get(path + projectPath + "/forms")).json())
+    .items[0];
+  assert.equal(
+    (await request("/forms/" + form.id + "/test-submissions", data)).status(),
+    201,
+  );
+  const sendNew = () =>
+    fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "vault-test-retry-0001",
+      },
+      body: JSON.stringify(data),
+    });
+  assert.equal((await sendNew()).status, 201);
+  assert.equal((await sendNew()).status, 200);
+  assert.equal((await (await vault("state")).json()).head, "1");
+  const changes = await (
+    await vault("changes?epoch=" + state.epoch + "&after=0&through=1")
+  ).json();
+  assert.equal(changes.items[0].response.fields.name, "Retry");
+  assert.equal(
+    (
+      await vault("ack", {
+        epoch: state.epoch,
+        seq: "1",
+        baselineComplete: true,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await vault("ack", {
+        epoch: state.epoch,
+        seq: "0",
+        baselineComplete: true,
+      })
+    ).status,
+    409,
+  );
+  assert.equal(
+    (await vault("changes?epoch=invalid&after=0&through=1")).status,
+    409,
+  );
+  assert.equal(
+    (
+      await ctx.delete(path + orgVault + "/devices/" + device.id, { headers })
+    ).status(),
+    200,
+  );
+  assert.equal((await vault("state")).status, 401);
+  console.log(
+    "Vault baseline, delta, test exclusion, duplicate, acknowledgement and revocation passed",
+  );
+  const retryPage = await browser.newPage();
+  await retryPage.goto(hosted);
+  const nonces = [];
+  await retryPage.route(endpoint, async (route) => {
+    nonces.push(
+      new URLSearchParams(route.request().postData()).get("_form_nonce"),
+    );
+    const r = await route.fetch();
+    if (nonces.length === 1) {
+      assert.equal(r.status(), 201);
+      await route.abort("failed");
+    } else {
+      assert.equal(r.status(), 200);
+      await route.fulfill({ response: r });
+    }
+  });
+  await retryPage.getByLabel("Full name").fill("Lost receipt");
+  await retryPage.getByLabel("Email address").fill("retry@example.org");
+  await retryPage.getByLabel("Message").fill("Retry this response");
+  await retryPage.getByRole("button", { name: "Send message" }).click();
+  await retryPage
+    .getByText("Thanks for reaching out.")
+    .waitFor({ timeout: 10000 });
+  assert.equal(nonces.length, 2);
+  assert.ok(nonces[0] && nonces[0] === nonces[1]);
+  console.log("Dropped successful response retried with same nonce");
+  const current = await (await ctx.get(path + "/forms/" + form.id)).json();
+  const rules = [
+    {
+      field: "message",
+      op: "contains",
+      value: "Hello",
+      action: "tag",
+      target: "Follow up",
+    },
+    {
+      field: "name",
+      op: "equals",
+      value: "Retry",
+      action: "status",
+      target: "in_progress",
+    },
+  ];
+  const patch = await ctx.patch(path + "/forms/" + form.id, {
+    headers: { ...headers, "If-Match": '"' + current.rev + '"' },
+    data: { ...current.draft, rules },
+  });
+  assert.equal(patch.status(), 200);
+  const published = await ctx.post(path + "/forms/" + form.id + "/publish", {
+    headers: { ...headers, "If-Match": '"' + (current.rev + 1) + '"' },
+    data: {},
+  });
+  assert.equal(published.status(), 200);
+  assert.equal((await send()).status, 200);
+  const fromRule = await sendFresh();
+  async function sendFresh() {
+    return fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(data),
+    });
+  }
+  assert.equal(fromRule.status, 201);
+  const filtered = await (
+    await ctx.get(
+      path + projectPath + "/submissions?tag=Follow%20up&status=in_progress",
+    )
+  ).json();
+  assert.equal(filtered.items.length, 1);
+  assert.equal(filtered.items[0].id, (await fromRule.json()).id);
+  const latest = async () =>
+    (await (await ctx.get(path + projectPath + "/submissions")).json()).items;
+  const firstTwo = (await latest())
+    .slice(0, 2)
+    .map(({ id, rev }) => ({ id, rev }));
+  const bulk = (items) =>
+    request(projectPath + "/bulk", { items, status: "resolved" });
+  const stale = structuredClone(firstTwo);
+  stale[0].rev++;
+  assert.equal((await bulk(stale)).status(), 409);
+  assert.equal((await latest())[1].rev, firstTwo[1].rev);
+  assert.equal((await bulk(firstTwo)).status(), 200);
+  assert.ok((await latest()).slice(0, 2).every((x) => x.status === "resolved"));
+  const alerts = await (
+    await ctx.get(path + projectPath + "/notifications")
+  ).json();
+  assert.equal(alerts.history.length, 0);
+  assert.equal(alerts.available.email, false);
+  console.log(
+    "Rule revision, tag filter, atomic bulk update and disabled alerts passed",
+  );
+  const second = await browser.newContext();
+  const accountCall = (uri, data) =>
+    second.request.post(path + uri, { headers, data });
+  assert.equal(
+    (await accountCall("/auth/login", { email, password })).status(),
+    200,
+  );
+  assert.equal((await request("/account/revoke-others", {})).status(), 200);
+  assert.equal((await second.request.get(path + "/me")).status(), 401);
+  const recovery = await request("/account/recovery", {});
+  assert.equal(recovery.status(), 201);
+  const reset = {
+    email,
+    password: randomBytes(24).toString("hex"),
+    proof: (await recovery.json()).proof,
+  };
+  assert.equal((await accountCall("/auth/recover", reset)).status(), 200);
+  assert.equal((await ctx.get(path + "/me")).status(), 401);
+  assert.equal((await accountCall("/auth/recover", reset)).status(), 403);
+  assert.equal(
+    (await accountCall("/auth/login", { email, password })).status(),
+    401,
+  );
+  assert.equal(
+    (
+      await accountCall("/auth/login", { email, password: reset.password })
+    ).status(),
+    200,
+  );
+  console.log(
+    "Second device sign-out, one-time recovery and password change passed",
+  );
 } finally {
   await browser?.close();
   await server.close();

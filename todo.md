@@ -2,9 +2,29 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## Verified increments · 23 December 2026
+
+- [x] E00 · Build and exercise the Worker, static app, D1, scheduled handler, queue and guarded setup. Deploy to dedicated Free test resources with Wrangler.
+- [x] E01 · Local two-browser session revocation and single-use password recovery. Verify old password denial.
+- [x] E02 · Prove 20 concurrent identical submissions converge, repeated receipts survive trash/restore, and a stale bulk action changes zero rows.
+- [x] E03 · Apply four additive migrations to an existing isolated installation. Read its original response and retry its original key.
+- [x] E04–06 · Exercise private invitation, viewer export denial, removal, inbox, tags, filtering, bulk status and test isolation.
+- [x] E07 · Test fixed-provider validation and acceptance with fakes. Test duplicate queue consumption, stale leases, cancellation and fencing with SQLite.
+- [x] E09–10 · Publish a template, collect without JavaScript, revise rules and verify the live tags and status against test input.
+- [x] E16 · Simulate a dropped successful response in Edge. Verify the automatic retry reuses the nonce and returns HTTP 200.
+- [x] E17 · Exercise scoped device enrollment, baseline, changes, acknowledgements, epoch mismatch and revocation locally. Check offline transactions from an independent SQLite reader.
+- [x] E17 · Sync the synthetic Free deployment twice, reopen the local copy offline and verify a revoked credential is rejected.
+
+## Next work
+
+1. Complete the credential, tenant and authorization matrix, invitation lifecycle, owner transfer, audit coverage and abuse controls. Measure sign-in, ingestion and queue cost on the intended plan.
+2. Finish delivery diagnostics, reminder episodes, broader rule conditions, retention, trash for parent objects, capacity warnings, accessibility and update checks.
+3. Complete encrypted recovery kit tooling, isolated restore and rollback drills. Verify the supported operating systems and both deployment paths.
+4. Run the release gates below, capture results on a single candidate and obtain explicit approval before collecting customer data. Optional features stay disabled until their gates pass.
+
 ## R0 · Feasibility
 
-- [ ] E00 · Build one Hono Worker with React/Vite, D1, queue, scheduled handler, rate limits and guarded setup. Check migrations, builds, static routing and local requests.
+- [x] E00 · Build one Hono Worker with React/Vite, D1, queue, scheduled handler, rate limits and guarded setup. Check migrations, builds, static routing and local requests.
 - [ ] G00 · Test clean GitHub Deploy button installation on Free, then separately authorized Paid. Check secret prompts, missing secrets, generated resource identities, collision handling, isolated previews and rollback.
 - [ ] E01 / G01 · Measure supported password login on both plans. Prove Access alternative if needed. Verify identity, invitation, fresh authentication, recovery and session revocation on two devices.
 - [ ] E02 / G02–G04 · Prove guarded tenant access, concurrent retries, atomic submission and outbox, fenced delivery and recovery under injected failures.

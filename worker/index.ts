@@ -1,3 +1,5 @@
+import { deliver, wakeDeliveries } from "./delivery";
+import { machine } from "./vault";
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { api } from "./admin";
@@ -61,6 +63,7 @@ app.get("/healthz", async (c) => {
     !!(row.owner || c.env.BOOTSTRAP_SECRET);
   return c.json({ ready: ok }, ok ? 200 : 503);
 });
+app.route("/api/v1/vault", machine);
 app.route("/api/v1", api);
 app.route("/", publicApp);
 for (const path of ["/app", "/setup", "/login", "/invite", "/recover"])
@@ -90,8 +93,14 @@ export default {
   fetch: app.fetch,
   async queue(batch, env) {
     for (const message of batch.messages) {
-      const data = message.body as { v: number; eventId: string };
-      if (data?.v === 1 && typeof data.eventId === "string") {
+      const data = message.body as {
+        v: number;
+        eventId: string;
+        deliveryId?: string;
+      };
+      if (data?.v === 1 && typeof data.deliveryId === "string")
+        await deliver(env, data.deliveryId);
+      else if (data?.v === 1 && typeof data.eventId === "string") {
         if (data.eventId === "probe")
           await env.DB.prepare(
             "UPDATE installation SET probe_received=? WHERE maintenance=0",
@@ -117,6 +126,15 @@ export default {
       ).bind(now),
     ]);
     if (!r.meta.changes) return;
+    // Prune only a contiguous expired prefix and commit its new floor atomically.
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE vault_state SET floor=(SELECT max(seq) FROM (SELECT seq FROM vault_changes WHERE org=vault_state.org AND epoch=vault_state.epoch AND created<=? ORDER BY seq LIMIT 25)) WHERE org=(SELECT c.org FROM vault_changes c JOIN vault_state v USING(org,epoch) WHERE c.seq=v.floor+1 AND c.created<=? ORDER BY c.created LIMIT 1) AND ${ready}`,
+      ).bind(now - 2592000000, now - 2592000000),
+      env.DB.prepare(
+        `DELETE FROM vault_changes WHERE rowid IN (SELECT c.rowid FROM vault_changes c JOIN vault_state v USING(org) WHERE v.epoch!=c.epoch OR c.seq<=v.floor ORDER BY c.created LIMIT 25) AND ${ready}`,
+      ),
+    ]);
     const due = await env.DB.prepare(
       "SELECT id FROM events WHERE state='pending' AND due<=? ORDER BY due LIMIT 10",
     )
@@ -126,6 +144,7 @@ export default {
       await env.JOBS.sendBatch(
         due.results.map((e) => ({ body: { v: 1, eventId: e.id } })),
       );
+    await wakeDeliveries(env, now);
     const probe = await env.DB.prepare(
       "UPDATE installation SET probe_sent=? WHERE probe_received IS NULL AND (probe_sent IS NULL OR probe_sent<?) AND maintenance=0",
     )

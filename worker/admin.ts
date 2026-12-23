@@ -1,3 +1,4 @@
+import { tags } from "../shared/rules";
 import { z } from "zod";
 import { api } from "./identity";
 import {
@@ -80,7 +81,7 @@ api.post("/projects/:p/members", async (c) => {
   changed(
     await sql(
       c,
-      `INSERT INTO invites SELECT ?,id,?,?,?,NULL FROM projects WHERE id=? AND ${allowed("projects.id", roles)}`,
+      `INSERT INTO invites(digest,project,role,issuer,expires,used_by) SELECT ?,id,?,?,?,NULL FROM projects WHERE id=? AND ${allowed("projects.id", roles)}`,
       await hash(token),
       role,
       who(c),
@@ -279,6 +280,12 @@ async function inbox(c: C, download = false) {
     clauses.push("s.status=?");
     values.push(status.parse(q.status));
   }
+  if (q.tag) {
+    clauses.push(allowed("s.project", staff));
+    values.push(who(c));
+    clauses.push("EXISTS(SELECT 1 FROM json_each(s.tags) WHERE value=?)");
+    values.push(q.tag);
+  }
   if (q.form) {
     clauses.push("s.form=?");
     values.push(q.form);
@@ -298,13 +305,21 @@ async function inbox(c: C, download = false) {
   }
   const { results } = await sql(
     c,
-    `SELECT s.id,s.form,f.name,s.created,s.payload,s.status,s.unread,s.rev,s.version,s.deleted,s.test
+    `SELECT s.id,s.form,f.name,s.created,s.payload,s.status,s.unread,s.rev,s.version,s.deleted,s.test,
+ CASE WHEN ${allowed("s.project", staff)} THEN s.tags ELSE '[]' END tags,
+ CASE WHEN ${allowed("s.project", staff)} THEN s.assignee END assignee
  FROM submissions s JOIN forms f ON s.form=f.id WHERE ${clauses.join(" AND ")} ORDER BY s.created DESC,s.id DESC LIMIT 11`,
+    who(c),
+    who(c),
     ...values,
-  ).all<{ id: string; created: number; payload: string }>();
+  ).all<{ id: string; created: number; payload: string; tags: string }>();
   const rows = results
     .slice(0, 10)
-    .map((r) => ({ ...r, payload: JSON.parse(r.payload) }));
+    .map((r) => ({
+      ...r,
+      tags: JSON.parse(r.tags),
+      payload: JSON.parse(r.payload),
+    }));
   const nextCursor =
     results.length > 10 ? rows[9].created + "." + rows[9].id : null;
   if (!download) return c.json({ items: rows, nextCursor });
@@ -349,6 +364,33 @@ async function inbox(c: C, download = false) {
   });
 }
 api.get("/projects/:p/submissions", (c) => inbox(c));
+api.post("/projects/:p/bulk", async (c) => {
+  const data = z
+    .object({
+      items: z
+        .array(z.object({ id: z.uuid(), rev: z.number().int().positive() }))
+        .min(1)
+        .max(10),
+      status,
+    })
+    .strict()
+    .parse(await body(c));
+  const ids = JSON.stringify(data.items);
+  // One D1 statement. A stale row or mismatched scope prevents the whole update.
+  const r = await sql(
+    c,
+    `WITH requested AS (SELECT json_extract(value,'$.id') id,json_extract(value,'$.rev') rev FROM json_each(?)),
+ eligible AS MATERIALIZED (SELECT s.id FROM submissions s WHERE s.project=? AND s.deleted IS NULL AND s.test=0 AND (s.id,s.rev) IN (SELECT id,rev FROM requested) AND ${allowed("s.project", staff)})
+ UPDATE submissions SET status=?,rev=rev+1 WHERE id IN(SELECT id FROM eligible) AND (SELECT count(*) FROM eligible)=?`,
+    ids,
+    c.req.param("p"),
+    who(c),
+    data.status,
+    data.items.length,
+  ).run();
+  changed(r);
+  return c.json({ updated: r.meta.changes });
+});
 api.get("/projects/:p/export", (c) => inbox(c, true));
 api.get("/submissions/:id/notes", (c) =>
   items(
@@ -385,13 +427,15 @@ api.patch("/submissions/:id", async (c) => {
       status: status.optional(),
       unread: z.boolean().optional(),
       assigneeId: z.string().nullable().optional(),
+      tags: tags.optional(),
     })
     .strict()
     .parse(await body(c));
   changed(
     await sql(
       c,
-      `UPDATE submissions SET status=coalesce(?,status),unread=coalesce(?,unread),assignee=CASE WHEN ? THEN ? ELSE assignee END,rev=rev+1 WHERE id=? AND rev=? AND deleted IS NULL AND ${allowed("submissions.project", staff)} AND (? IS NULL OR EXISTS(SELECT 1 FROM members m WHERE m.user=? AND m.project=submissions.project AND m.role!='viewer'))`,
+      `UPDATE submissions SET tags=coalesce(?,tags),status=coalesce(?,status),unread=coalesce(?,unread),assignee=CASE WHEN ? THEN ? ELSE assignee END,rev=rev+1 WHERE id=? AND rev=? AND deleted IS NULL AND ${allowed("submissions.project", staff)} AND (? IS NULL OR EXISTS(SELECT 1 FROM members m WHERE m.user=? AND m.project=submissions.project AND m.role!='viewer'))`,
+      patch.tags ? JSON.stringify(patch.tags) : null,
       patch.status ?? null,
       patch.unread === undefined ? null : Number(patch.unread),
       Number("assigneeId" in patch),

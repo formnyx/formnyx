@@ -28,6 +28,9 @@ export function Inbox({
   manager: boolean;
 }) {
   const [entries, list] = useState<Entry[]>([]),
+    [checked, check] = useState<Entry[]>([]),
+    [status, filter] = useState(""),
+    [tag, filterTag] = useState(""),
     [view, setView] = useState("all"),
     [search, query] = useState(""),
     [cursor, page] = useState(""),
@@ -38,7 +41,16 @@ export function Inbox({
     [tick, reload] = useState(0),
     [loading, wait] = useState(true);
   const staff = project.role !== "viewer",
-    params = new URLSearchParams({ view, cursor, q: search }).toString();
+    params = new URLSearchParams({
+      view,
+      cursor,
+      q: search,
+      status,
+      tag,
+    }).toString();
+  useEffect(() => {
+    check([]);
+  }, [params, tick]);
   const path = "/projects/" + project.id;
   useEffect(() => {
     let active = true;
@@ -157,6 +169,31 @@ export function Inbox({
             </option>
           ))}
         </select>
+        <select
+          aria-label="Filter by status"
+          value={status}
+          onChange={(e) => {
+            filter(e.target.value);
+            page("");
+          }}
+        >
+          <option value="">All statuses</option>
+          {statuses.map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
+        {staff && (
+          <input
+            style={{ maxWidth: 150 }}
+            aria-label="Filter by tag"
+            placeholder="Exact tag"
+            value={tag}
+            onChange={(e) => {
+              filterTag(e.target.value);
+              page("");
+            }}
+          />
+        )}
         {manager && (
           <>
             <button onClick={() => download("csv")}>
@@ -172,27 +209,89 @@ export function Inbox({
           {err}
         </p>
       )}
+      {!!checked.length && (
+        <div className="toolbar">
+          <b>{checked.length} selected</b>
+          <select
+            aria-label="Bulk status"
+            value=""
+            onChange={async (e) => {
+              const status = e.target.value;
+              if (
+                !status ||
+                !confirm(
+                  "Change " + checked.length + " responses to " + status + "?",
+                )
+              )
+                return;
+              try {
+                await api(path + "/bulk", "POST", {
+                  status,
+                  items: checked.map(({ id, rev }) => ({ id, rev })),
+                });
+                reload(tick + 1);
+              } catch (e) {
+                error(message(e));
+                check([]);
+              }
+            }}
+          >
+            <option value="">Change status…</option>
+            {statuses.map((x) => (
+              <option key={x}>{x}</option>
+            ))}
+          </select>
+          <button onClick={() => check([])}>Clear selection</button>
+        </div>
+      )}
       <div className="panel">
         {entries.length ? (
           entries.map((e) => (
-            <button key={e.id} className="entry" onClick={() => select(e)}>
-              {e.unread ? <Mail /> : <MailOpen />}
-              <span className="grow">
-                <b>
-                  {String(
-                    e.payload.name ||
-                      e.payload.email ||
-                      Object.values(e.payload)[0] ||
-                      "Response",
-                  )}
-                </b>
-                <small>
-                  {e.name} · {Object.values(e.payload).map(String).join(" · ")}
-                </small>
-              </span>
-              <span className="badge">{e.status}</span>
-              <small>{date(e.created)}</small>
-            </button>
+            <div className="row" key={e.id}>
+              {staff && !e.deleted && !e.test && (
+                <input
+                  type="checkbox"
+                  aria-label={"Select " + e.name + " " + date(e.created)}
+                  checked={checked.some((x) => x.id === e.id)}
+                  onChange={(v) =>
+                    check(
+                      v.target.checked
+                        ? [...checked, e]
+                        : checked.filter((x) => x.id !== e.id),
+                    )
+                  }
+                />
+              )}
+              <button
+                style={{ minWidth: 0 }}
+                className="entry"
+                onClick={() => select(e)}
+              >
+                {e.unread ? <Mail /> : <MailOpen />}
+                <span className="grow">
+                  <b>
+                    {String(
+                      e.payload.name ||
+                        e.payload.email ||
+                        Object.values(e.payload)[0] ||
+                        "Response",
+                    )}
+                  </b>
+                  <small>
+                    {e.name} ·{" "}
+                    {Object.values(e.payload).map(String).join(" · ")}
+                  </small>
+                </span>
+                {e.tags.length > 0 && <small>{e.tags.join(", ")}</small>}
+                {e.assignee && (
+                  <small>
+                    {members.find((m) => m.id === e.assignee)?.name}
+                  </small>
+                )}
+                <span className="badge">{e.status}</span>
+                <small>{date(e.created)}</small>
+              </button>
+            </div>
           ))
         ) : (
           <div className="empty">
@@ -262,7 +361,7 @@ export function Inbox({
               </div>
               <select
                 aria-label="Assign to"
-                defaultValue=""
+                defaultValue={selected.assignee || ""}
                 onChange={(e) =>
                   change(selected, {
                     assigneeId:
@@ -282,6 +381,24 @@ export function Inbox({
                     </option>
                   ))}
               </select>
+              <form
+                className="row"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  change(selected, {
+                    tags: String(new FormData(event.currentTarget).get("tags"))
+                      .split(",")
+                      .map((t) => t.trim())
+                      .filter(Boolean),
+                  });
+                }}
+              >
+                <label className="grow">
+                  Tags, comma separated
+                  <input name="tags" defaultValue={selected.tags.join(", ")} />
+                </label>
+                <button>Save tags</button>
+              </form>
               <h3>Private notes</h3>
               {notes.map((n) => (
                 <div key={n.created}>

@@ -1,3 +1,4 @@
+import { rule } from "./rules.ts";
 import { z } from "zod";
 export const types = [
   "text",
@@ -57,9 +58,21 @@ export const schema = z
           }),
       )
       .max(20),
+    rules: z.array(rule).max(20).optional(),
     autoAssign: z.string().max(128).nullable(),
   })
   .strict()
+  .refine(
+    (v) =>
+      v.rules?.every((r) =>
+        v.fields.some(
+          (f) =>
+            r.field === f.key &&
+            (!["above", "below"].includes(r.op) || f.type === "number"),
+        ),
+      ) ?? true,
+    "Rules must use existing fields. Numeric comparisons require a number field.",
+  )
   .refine(
     (v) => new Set(v.fields.map((f) => f.key)).size === v.fields.length,
     "Duplicate field key",

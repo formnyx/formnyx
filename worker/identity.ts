@@ -2,6 +2,9 @@ import { timingSafeEqual } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { z } from "zod";
 import {
+  fresh,
+  randomId,
+  changed,
   body,
   hash,
   sql,
@@ -34,8 +37,30 @@ const login = z
   })
   .strict();
 
-async function auth(c: C) {
-  const secret = await hash("formnyx/session/v1/" + c.env.APP_MASTER_KEY);
+async function auth(c: C, reset?: (user: string, token: string) => void) {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    utf8.encode(c.env.APP_MASTER_KEY),
+    "HKDF",
+    false,
+    ["deriveBits"],
+  );
+  const secret = btoa(
+    String.fromCharCode(
+      ...new Uint8Array(
+        await crypto.subtle.deriveBits(
+          {
+            name: "HKDF",
+            hash: "SHA-256",
+            salt: utf8.encode(c.get("instance")),
+            info: utf8.encode("formnyx/session/v1"),
+          },
+          material,
+          256,
+        ),
+      ),
+    ),
+  );
   return betterAuth({
     database: c.env.DB,
     secret,
@@ -46,6 +71,11 @@ async function auth(c: C) {
       minPasswordLength: 12,
       maxPasswordLength: 128,
       autoSignIn: false,
+      resetPasswordTokenExpiresIn: 300,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: reset
+        ? async ({ user, token }) => reset(user.id, token)
+        : undefined,
     },
     session: { expiresIn: 604800, updateAge: 86400 },
     advanced: {
@@ -97,14 +127,32 @@ api.post("/setup/claim", async (c) => {
   const data = login.parse(await body(c));
   if (c.get("owner") || !equal(data.proof || "", c.env.BOOTSTRAP_SECRET || ""))
     throw new Problem(403, "INVALID_PROOF");
+  const now = Date.now();
+  const reserved = await sql(
+    c,
+    `UPDATE installation SET claim_email=?,claim_until=? WHERE owner IS NULL AND ${ready} AND (claim_email IS NULL OR claim_until<=? OR claim_email=?)`,
+    data.email.toLowerCase(),
+    now + 900000,
+    now,
+    data.email.toLowerCase(),
+  ).run();
+  if (!reserved.meta.changes) throw new Problem(409, "CLAIM_IN_PROGRESS");
   const a = await auth(c);
-  await a.api.signUpEmail({
-    body: {
-      name: data.name || "Owner",
-      email: data.email,
-      password: data.password,
-    },
-  });
+  // A retry after account creation must still authenticate with the same password.
+  if (
+    !(await sql(
+      c,
+      "SELECT id FROM user WHERE email=?",
+      data.email.toLowerCase(),
+    ).first())
+  )
+    await a.api.signUpEmail({
+      body: {
+        name: data.name || "Owner",
+        email: data.email,
+        password: data.password,
+      },
+    });
   const { response: result, headers } = await a.api.signInEmail({
     body: { email: data.email, password: data.password },
     headers: c.req.raw.headers,
@@ -116,10 +164,12 @@ api.post("/setup/claim", async (c) => {
   const out = await c.env.DB.batch([
     sql(
       c,
-      `UPDATE installation SET owner=?,origin=?,key_check=? WHERE id=1 AND owner IS NULL AND ${ready}`,
+      `UPDATE installation SET owner=?,origin=?,key_check=?,claim_email=NULL,claim_until=NULL WHERE id=1 AND owner IS NULL AND claim_email=? AND claim_until>? AND ${ready}`,
       id,
       new URL(c.req.url).origin,
       await hash("key/" + c.get("instance") + "/" + c.env.APP_MASTER_KEY),
+      data.email.toLowerCase(),
+      Date.now(),
     ),
     sql(
       c,
@@ -174,7 +224,8 @@ api.post("/auth/join", async (c) => {
   const d = await hash(data.proof || "");
   const inv = await sql(
     c,
-    "SELECT digest FROM invites WHERE digest=? AND expires>? AND used_by IS NULL",
+    `UPDATE invites SET pending_email=? WHERE digest=? AND expires>? AND used_by IS NULL AND pending_email IS NULL AND ${ready} RETURNING digest`,
+    data.email.toLowerCase(),
     d,
     Date.now(),
   ).first();
@@ -190,6 +241,27 @@ api.post("/auth/join", async (c) => {
   });
   return c.json({ ok: true }, 201);
 });
+api.post("/auth/recover", async (c) => {
+  const { email, password, proof } = login
+    .required({ proof: true })
+    .parse(await body(c));
+  const person = await sql(
+    c,
+    `DELETE FROM recovery WHERE digest=? AND user=(SELECT id FROM user WHERE email=?) AND ${ready} RETURNING user`,
+    await hash(proof),
+    email.toLowerCase(),
+  ).first<{ user: string }>();
+  if (!person) throw new Problem(403, "INVALID_RECOVERY_CODE");
+  // Keep the library token server-side. Only a high-entropy, single-use offline code opens this path.
+  let token = "";
+  const a = await auth(c, (user, value) => {
+    if (user === person.user) token = value;
+  });
+  await a.api.requestPasswordReset({ body: { email } });
+  if (!token) throw new Problem(503, "RESET_UNAVAILABLE");
+  await a.api.resetPassword({ body: { token, newPassword: password } });
+  return c.json({ ok: true });
+});
 api.use("*", async (c, next) => {
   const session = await (
     await auth(c)
@@ -199,9 +271,53 @@ api.use("*", async (c, next) => {
     Date.now() - session.session.createdAt.getTime() > 30 * 86400000
   )
     throw new Problem(401, "SIGN_IN_REQUIRED");
+  c.set("sessionId", session.session.id);
   c.set("user", session.user.id);
   c.set("fresh", Date.now() - session.session.createdAt.getTime() < 600000);
   await next();
+});
+api.get("/account", async (c) => {
+  const row = await sql(
+    c,
+    "SELECT (SELECT created FROM recovery WHERE user=?) AS created",
+    c.get("user"),
+  ).first();
+  return c.json(row);
+});
+api.post("/account/recovery", async (c) => {
+  fresh(c);
+  const proof = randomId() + randomId(),
+    user = c.get("user"),
+    now = Date.now();
+  const [r] = await c.env.DB.batch([
+    sql(
+      c,
+      `INSERT INTO recovery SELECT userId,?,? FROM session WHERE id=? AND userId=? AND ${ready} ON CONFLICT(user) DO UPDATE SET digest=excluded.digest,created=excluded.created`,
+      await hash(proof),
+      now,
+      c.get("sessionId"),
+      user,
+    ),
+    sql(
+      c,
+      "INSERT INTO audit(actor,action,target,created) SELECT ?,'recovery_created',?,? WHERE changes()=1",
+      user,
+      user,
+      now,
+    ),
+  ]);
+  changed(r);
+  return c.json({ proof }, 201);
+});
+api.post("/account/revoke-others", async (c) => {
+  fresh(c);
+  const r = await sql(
+    c,
+    `DELETE FROM session WHERE userId=? AND id!=? AND ${ready}`,
+    c.get("user"),
+    c.get("sessionId"),
+  ).run();
+  return c.json({ revoked: r.meta.changes });
 });
 api.get("/me", async (c) => {
   const user = c.get("user");
@@ -231,10 +347,11 @@ api.post("/invitations/accept", async (c) => {
   const [r] = await c.env.DB.batch([
     sql(
       c,
-      `UPDATE invites SET used_by=? WHERE digest=? AND used_by IS NULL AND expires>? AND ${ready} AND EXISTS (SELECT 1 FROM members m WHERE m.project=invites.project AND m.user=invites.issuer AND role='owner') AND NOT EXISTS(SELECT 1 FROM members WHERE project=invites.project AND user=?)`,
+      `UPDATE invites SET used_by=? WHERE digest=? AND used_by IS NULL AND expires>? AND ${ready} AND EXISTS (SELECT 1 FROM members m WHERE m.project=invites.project AND m.user=invites.issuer AND role='owner') AND NOT EXISTS(SELECT 1 FROM members WHERE project=invites.project AND user=?) AND (pending_email IS NULL OR pending_email=(SELECT email FROM user WHERE id=?))`,
       user,
       digest,
       Date.now(),
+      user,
       user,
     ),
     sql(
