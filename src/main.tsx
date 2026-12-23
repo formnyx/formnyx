@@ -249,12 +249,23 @@ function Dashboard({
     [err, error] = useState(""),
     [tick, refresh] = useState(0),
     [busy, wait] = useState(false),
+    [pendingInvites, pending] = useState<
+      { id: string; role: string; expires: number }[]
+    >([]),
+    [audit, events] = useState<
+      { id: number; name: string; action: string; created: number }[]
+    >([]),
     [invitation, setLink] = useState(""),
     [totals, count] = useState<{ status: string; total: number }[]>([]),
     [health, report] = useState<{
       last_cron: number;
       probe_received: number;
       pending: number;
+      failed: number;
+      ambiguous: number;
+      trash: number;
+      expired: number;
+      last_kit: number;
     }>();
   const root = "/projects/" + project.id,
     manager = ["manager", "owner"].includes(project.role),
@@ -275,6 +286,13 @@ function Dashboard({
       forms((await api<{ items: FormRow[] }>(root + "/forms")).items);
       if (project.role !== "viewer")
         people((await api<{ items: Member[] }>(root + "/members")).items);
+      if (tab === "Members" && owner) {
+        pending(
+          (await api<{ items: typeof pendingInvites }>(root + "/invitations"))
+            .items,
+        );
+        events((await api<{ items: typeof audit }>(root + "/audit")).items);
+      }
       if (tab === "Analytics")
         count(
           (
@@ -398,6 +416,8 @@ function Dashboard({
                     Inbox: "Review responses and follow up with your team.",
                     Analytics: "Response activity over the last 30 days.",
                     Members: "Manage access to this project.",
+                    Alerts: "Set up notifications and check delivery history.",
+                    Account: "Protect access and manage your sessions.",
                     "Safety Net": "Check the health of your installation.",
                   } as Record<string, string>
                 )[tab]
@@ -504,6 +524,7 @@ function Dashboard({
                         })
                       ).link,
                     );
+                    refresh(tick + 1);
                   });
                 }}
               >
@@ -529,6 +550,31 @@ function Dashboard({
                 </p>
               </>
             )}
+            {owner && pendingInvites.length > 0 && (
+              <>
+                <h3>Pending invitations</h3>
+                {pendingInvites.map((i) => (
+                  <div className="row" key={i.id}>
+                    <b>{i.role}</b>
+                    <small className="grow">Expires {date(i.expires)}</small>
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        if (confirm("Revoke this invitation?"))
+                          run(async () => {
+                            await api(root + "/invitations/" + i.id, "DELETE");
+                            setLink("");
+                            refresh(tick + 1);
+                          });
+                      }}
+                    >
+                      Revoke invitation
+                    </button>
+                  </div>
+                ))}
+              </>
+            )}
+            <h3>Project team</h3>
             {members.map((m) => (
               <div className="row" key={m.id}>
                 <span className="avatar">{m.name[0]}</span>
@@ -549,11 +595,28 @@ function Dashboard({
                 )}
               </div>
             ))}
+            {owner && audit.length > 0 && (
+              <details>
+                <summary>Recent project activity</summary>
+                {audit.map((a) => (
+                  <p key={a.id}>
+                    {a.name} · {a.action.replaceAll("_", " ")} ·{" "}
+                    {date(a.created)}
+                  </p>
+                ))}
+              </details>
+            )}
           </div>
         )}
         {tab === "Safety Net" && (
           <div className="panel stack">
             <h3>Background processing</h3>
+            {health?.last_cron && Date.now() - health.last_cron > 900000 && (
+              <p className="error">
+                The scheduler has not checked in for over 15 minutes. Inspect
+                the Worker before relying on automated tasks.
+              </p>
+            )}
             <p>
               Last scheduled run ·{" "}
               {health?.last_cron ? date(health.last_cron) : "Not observed"}
@@ -565,14 +628,28 @@ function Dashboard({
                 : "Not observed"}
             </p>
             <p>Pending assignments · {health?.pending ?? "Unknown"}</p>
+            <p>
+              Failed alerts · {health?.failed ?? "Unknown"} · Unconfirmed sends
+              · {health?.ambiguous ?? "Unknown"}
+            </p>
+            <p>
+              Recoverable responses · {health?.trash ?? "Unknown"} · Expired
+              awaiting purge · {health?.expired ?? "Unknown"}
+            </p>
             <hr />
             <Vault key={project.org} project={project} />
             <hr />
             <h3>Data protection</h3>
             <p>
               Removed responses stay in Inbox → Trash for 30 days. Use the Inbox
-              export controls for a manual copy of each page. No independent
-              recovery kit has been verified.
+              export controls for a manual copy of each page. For an encrypted
+              installation snapshot, use the recovery tool described in
+              OPERATIONS.md. It pauses intake during export.
+            </p>
+            <p>
+              Last export session ended ·{" "}
+              {health?.last_kit ? date(health.last_kit) : "Not observed"}.
+              Verify the archive on your own device.
             </p>
             <button onClick={() => refresh(tick + 1)}>Refresh</button>
           </div>

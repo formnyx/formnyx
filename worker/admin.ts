@@ -92,6 +92,49 @@ api.post("/projects/:p/members", async (c) => {
   );
   return c.json({ link: new URL("/invite#" + token, c.req.url).href }, 201);
 });
+api.get("/projects/:p/invitations", (c) =>
+  items(
+    c,
+    `SELECT substr(digest,1,24) AS id,role,expires FROM invites WHERE project=? AND ${allowed("invites.project", roles)} AND used_by IS NULL AND expires>? ORDER BY expires DESC LIMIT 50`,
+    c.req.param("p"),
+    who(c),
+    Date.now(),
+  ),
+);
+api.delete("/projects/:p/invitations/:id", async (c) => {
+  fresh(c);
+  const id = z
+    .string()
+    .regex(/^[a-f0-9]{24}$/)
+    .parse(c.req.param("id"));
+  const [r] = await c.env.DB.batch([
+    sql(
+      c,
+      `DELETE FROM invites WHERE project=? AND ${allowed("invites.project", roles)} AND substr(digest,1,24)=? AND used_by IS NULL`,
+      c.req.param("p"),
+      who(c),
+      id,
+    ),
+    sql(
+      c,
+      "INSERT INTO audit(project,actor,action,target,created) SELECT ?,?,'invitation_revoked',?,? WHERE changes()=1",
+      c.req.param("p"),
+      who(c),
+      id,
+      Date.now(),
+    ),
+  ]);
+  changed(r);
+  return c.json({ ok: true });
+});
+api.get("/projects/:p/audit", (c) =>
+  items(
+    c,
+    `SELECT a.id,a.action,a.created,u.name FROM audit a LEFT JOIN user u ON a.actor=u.id WHERE a.project=? AND ${allowed("a.project", roles)} ORDER BY a.created DESC LIMIT 30`,
+    c.req.param("p"),
+    who(c),
+  ),
+);
 api.delete("/projects/:p/members/:id", async (c) => {
   fresh(c);
   changed(
@@ -313,13 +356,11 @@ async function inbox(c: C, download = false) {
     who(c),
     ...values,
   ).all<{ id: string; created: number; payload: string; tags: string }>();
-  const rows = results
-    .slice(0, 10)
-    .map((r) => ({
-      ...r,
-      tags: JSON.parse(r.tags),
-      payload: JSON.parse(r.payload),
-    }));
+  const rows = results.slice(0, 10).map((r) => ({
+    ...r,
+    tags: JSON.parse(r.tags),
+    payload: JSON.parse(r.payload),
+  }));
   const nextCursor =
     results.length > 10 ? rows[9].created + "." + rows[9].id : null;
   if (!download) return c.json({ items: rows, nextCursor });
@@ -491,7 +532,7 @@ api.get("/settings/health", async (c) => {
   return c.json(
     await sql(
       c,
-      "SELECT last_cron,probe_received,(SELECT count(*) FROM events WHERE state='pending') AS pending FROM installation",
+      "SELECT last_cron,probe_received,(SELECT count(*) FROM events WHERE state='pending') AS pending,(SELECT count(*) FROM deliveries WHERE state='unknown') AS ambiguous,(SELECT count(*) FROM deliveries WHERE state='failed') AS failed,(SELECT count(*) FROM submissions WHERE purge_after>unixepoch()*1000) AS trash,(SELECT count(*) FROM submissions WHERE purge_after<=unixepoch()*1000) AS expired,(SELECT created FROM audit WHERE action='kit_end' ORDER BY id DESC LIMIT 1) AS last_kit FROM installation",
     ).first(),
   );
 });

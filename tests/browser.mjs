@@ -126,6 +126,30 @@ try {
   const request = (uri, data) =>
     ctx.post(path + uri, { headers: { Origin: base }, data });
   const project = (await (await ctx.get(path + "/me")).json()).projects[0].id;
+  const invites = "/projects/" + project + "/invitations";
+  const cancelled = await (
+    await request("/projects/" + project + "/members", { role: "manager" })
+  ).json();
+  const issued = (await (await ctx.get(path + invites)).json()).items[0];
+  assert.equal(
+    (
+      await ctx.delete(path + invites + "/" + issued.id, {
+        headers: { Origin: base },
+      })
+    ).status(),
+    200,
+  );
+  assert.equal(
+    (
+      await request("/auth/join", {
+        email: "cancelled@example.org",
+        password,
+        proof: cancelled.link.split("#")[1],
+      })
+    ).status(),
+    403,
+  );
+  console.log("Invitation revocation before account creation passed");
   const invite = await (
     await request("/projects/" + project + "/members", { role: "viewer" })
   ).json();
@@ -342,6 +366,46 @@ try {
   assert.equal(alerts.available.email, false);
   console.log(
     "Rule revision, tag filter, atomic bulk update and disabled alerts passed",
+  );
+  const freeze = await request("/settings/kit/start", {
+    confirm: "Pause intake for backup",
+  });
+  assert.equal(freeze.status(), 201);
+  const permit = await freeze.json();
+  const kitHeaders = { Authorization: "Bearer " + permit.token };
+  const kitUrl = path + "/kit/";
+  const metadata = await (
+    await fetch(kitUrl + "manifest", { headers: kitHeaders })
+  ).json();
+  assert.equal(metadata.exportId, permit.exportId);
+  assert.equal(metadata.counts.user, 2);
+  assert.equal((await sendFresh()).status, 503);
+  assert.equal(
+    (await fetch(kitUrl + "page/account", { headers: kitHeaders })).status,
+    404,
+  );
+  const users = await (
+    await fetch(kitUrl + "page/user", { headers: kitHeaders })
+  ).json();
+  assert.equal(users.items.length, 2);
+  assert.deepEqual(Object.keys(users.items[0]).sort(), [
+    "cursor",
+    "email",
+    "id",
+    "name",
+  ]);
+  assert.equal(
+    (await fetch(kitUrl + "end", { method: "POST", headers: kitHeaders }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (await fetch(kitUrl + "manifest", { headers: kitHeaders })).status,
+    401,
+  );
+  assert.equal((await send()).status, 200);
+  console.log(
+    "Owner export freeze, secret exclusion, release and token retirement passed",
   );
   const second = await browser.newContext();
   const accountCall = (uri, data) =>

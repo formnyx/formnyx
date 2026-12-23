@@ -13,6 +13,9 @@
 | Cloudflare Free sandbox | Initial cron and queue probe observed in D1. One synthetic submission produced one completed assignment | PASS |
 | Cloudflare Free sandbox | Applied migrations 0004–0007. Reused the original synthetic key twice after upgrade, obtained HTTP 200 twice and found one original record. Hosted Edge login and inbox succeeded | PASS |
 | Hosted Worker and Python companion | Default urllib client encountered a Cloudflare 1010 rejection. After adding the product User-Agent, synced twice over HTTPS, reopened SQLite offline, checked integrity and one original synthetic response, revoked the test device, confirmed 401 and restored the prior capture setting | PASS |
+| Local Worker and Edge | Eighth migration, revoked invitation denied before signup, owner export, HTTP 503 while frozen, denied access to the account table, projected users exclude credentials, freeze release, old token returned 401 and original retry returned 200 | PASS |
+| Windows Python 3.14 and age v1.4.0 | Five tests including the previous three. Accepted a verified encrypted round trip, rejected wrong identity, altered data, unexpected secret column and output collision. Rebuilt original trash with no active users or assignment jobs | PASS |
+| Free sandbox → separate offline database | Used the Python client over HTTPS to create, decrypt and verify a snapshot. Source returned to service within the 9.8-second create-and-check run. Reconstructed a second time with a fresh local installation ID and the original synthetic response, zero active forms, sessions, deliveries and assignment jobs. Checked login, health and two retries afterward | PASS |
 
 Reproduce the local suites using the [README](../README.md). Provider tests send no external messages. This record covers the named checks only. Costs under load, provider delivery, fresh-account provisioning, cross-platform restore, security review and public release approval remain open.
 

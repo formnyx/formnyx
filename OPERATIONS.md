@@ -43,4 +43,24 @@ Record the active Worker version, origin, binding IDs, queue consumers and migra
 
 If an upgrade fails, pause affected forms and stop new external effects. Verify database compatibility before restoring the prior Worker version. Leave accepted records in place. A code rollback cannot undo database changes or recall provider actions. Reconcile unknown sends and test intake before reopening. A database restore needs a separate isolated target, disabled delivery, credential rotation, count and content checks, and an explicit cutover decision.
 
-A full encrypted recovery kit, automated restore and provider-wide outage recovery remain release gates. This build has no automatic production upgrade job.
+## Encrypted installation snapshot and offline restoration
+
+This procedure pauses intake for the entire installation. Use it only as the installation owner in an approved maintenance window. Verify the scheduler first. Use a private encrypted local volume for the archive, temporary files and reconstructed database. The archive contains personal data, including original submissions and membership metadata.
+
+Install the official [age v1.4.0 tools](https://github.com/FiloSottile/age/releases/tag/v1.4.0). Make both `age` and `age-keygen` available on PATH. Generate a private identity once, outside the repository. Protect it separately and keep a second offline copy. Losing it makes the archive unreadable.
+
+```sh
+age-keygen -o /private/identity.txt
+python tools/recovery.py create /backups/form-recovery-v1.tar.age --identity /private/identity.txt --origin https://forms.example.org
+python tools/recovery.py verify /backups/form-recovery-v1.tar.age --identity /private/identity.txt
+python tools/recovery.py restore-offline /backups/form-recovery-v1.tar.age --identity /private/identity.txt --target /private/review.sqlite
+```
+
+Substitute your actual paths and origin. Windows accepts drive-qualified paths. The tool prompts for the owner password and a pause confirmation. Use a new destination for each run. Keep the original file intact. Only open archives obtained from a trusted source.
+
+1. The Worker checks fresh owner authentication, rejects active provider sends and near-term trash deadlines, then locks the exported records. Public intake returns HTTP 503. Queue work waits for the write gate. The single-use export session allows bounded reads of explicitly listed fields for 30 minutes. A separate token is used for each session.
+2. The tool checks counts and ends the export session before encryption. If a machine loses connectivity before release, the scheduler clears the expired freeze on its next successful run. Check `/healthz` and an original receipt before reopening. A failed scheduler can extend downtime. Never change the maintenance flag alone while an export exists.
+3. This version caps the logical data at 1 GiB and each record at 1 MiB. Larger or slower installations need separate capacity validation. Files are UTF-8 JSONL in an uncompressed tar stream, encrypted with age. The manifest lists hashes and exclusions. Verify requires successful decryption, an exact file list, schema version 8, matching record counts and digests, and a local reconstruction with SQLite integrity and reference checks. Existing outputs are never replaced.
+4. The offline database stays in maintenance with a fresh installation ID, forms paused and vault capture off. Review submissions, notes and form versions locally. The `historical` table contains prior users, grants, destination metadata, delivery outcomes and audit history for reference only. No active sessions, authentication secrets, pending jobs or reusable delivery credentials are restored.
+
+Keep the encrypted archive and decryption key separate. This tool does not activate a replacement Cloudflare installation. A new isolated account restore, identity remapping, policy review, retry reconciliation and owner-approved cutover remain release gates. This build has no automatic production upgrade job.

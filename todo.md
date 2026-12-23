@@ -14,12 +14,15 @@ Follow in order. Mark work complete only after recording the test and result in 
 - [x] E16 · Simulate a dropped successful response in Edge. Verify the automatic retry reuses the nonce and returns HTTP 200.
 - [x] E17 · Exercise scoped device enrollment, baseline, changes, acknowledgements, epoch mismatch and revocation locally. Check offline transactions from an independent SQLite reader.
 - [x] E17 · Sync the synthetic Free deployment twice, reopen the local copy offline and verify a revoked credential is rejected.
+- [x] E04 · Revoke a pending invitation and verify account creation is denied.
+- [x] E17 · Freeze the local Worker, prevent intake during capture, enforce export scope and retire the export credential. Create and verify a synthetic encrypted kit and reconstruct a quarantined SQLite copy.
+- [x] E17 · Repeat encrypted export from the Free sandbox, reopen offline, verify no historical sends, then confirm live login and duplicate protection.
 
 ## Next work
 
 1. Complete the credential, tenant and authorization matrix, invitation lifecycle, owner transfer, audit coverage and abuse controls. Measure sign-in, ingestion and queue cost on the intended plan.
 2. Finish delivery diagnostics, reminder episodes, broader rule conditions, retention, trash for parent objects, capacity warnings, accessibility and update checks.
-3. Complete encrypted recovery kit tooling, isolated restore and rollback drills. Verify the supported operating systems and both deployment paths.
+3. Complete new-installation and response-only restore tooling, cross-account activation and rollback drills. Verify the supported operating systems and both deployment paths.
 4. Run the release gates below, capture results on a single candidate and obtain explicit approval before collecting customer data. Optional features stay disabled until their gates pass.
 
 ## R0 · Feasibility

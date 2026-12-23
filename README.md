@@ -54,7 +54,7 @@ Run `npm run setup` first. For installed Microsoft Edge, set `BROWSER_CHANNEL=ms
 - **Members** creates private bearer invitations valid for 24 hours. Anyone who has the link can attempt to join. No address verification is implied. Managers control drafts and exports, operators process responses, and viewers see live response data. Grant viewer access only to people allowed to see every submitted field in the project.
 - In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
 - Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Search covers 30 days. Exports cover one page at a time and can contain personal data.
-- **Alerts** and **Safety Net** are optional. See the [operations guide](OPERATIONS.md) before enabling either.
+- **Alerts** and **Safety Net** are optional. The [operations guide](OPERATIONS.md) covers notification setup, the response mirror and encrypted installation snapshots. The snapshot tool pauses intake during capture. Its restore target is an isolated offline SQLite file.
 
 ## Disposable Cloudflare installation
 

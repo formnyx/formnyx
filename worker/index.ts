@@ -1,3 +1,4 @@
+import { kit, finishKit } from "./kit";
 import { deliver, wakeDeliveries } from "./delivery";
 import { machine } from "./vault";
 import { Hono } from "hono";
@@ -28,6 +29,7 @@ app.onError((err, c) => {
             "TEMPORARILY_UNAVAILABLE",
             "Could not complete the request. Try again.",
           );
+  if (e.status === 503) c.header("Retry-After", "30");
   if (e.status === 503)
     console.error(JSON.stringify({ error: err.name, code: e.code }));
   const error = {
@@ -63,6 +65,7 @@ app.get("/healthz", async (c) => {
     !!(row.owner || c.env.BOOTSTRAP_SECRET);
   return c.json({ ready: ok }, ok ? 200 : 503);
 });
+app.route("/api/v1/kit", kit);
 app.route("/api/v1/vault", machine);
 app.route("/api/v1", api);
 app.route("/", publicApp);
@@ -113,6 +116,7 @@ export default {
     }
   },
   async scheduled(_, env) {
+    await finishKit(env);
     const now = Date.now();
     const [r] = await env.DB.batch([
       env.DB.prepare(
