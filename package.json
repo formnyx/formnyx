@@ -7,10 +7,12 @@
     "dev": "vite --strictPort",
     "test:browser": "node tests/browser.mjs",
     "test:site": "node tests/site.mjs",
+    "build:site": "node scripts/build-site.mjs",
     "format": "prettier --write src shared worker scripts tests public/submit.js site/index.html site/styles.css vite.config.ts",
     "build": "wrangler types && tsc && vite build",
     "test": "node --test tests/*.test.mjs",
     "check": "npm run check:docs && npm test && npm run build && wrangler deploy --dry-run",
+    "verify": "npm run check && python -m unittest discover -s tests -v && npm run test:site && npm run test:browser",
     "deploy": "npm run db:migrate && wrangler deploy",
     "db:migrate": "wrangler d1 migrations apply DB --remote",
     "check:docs": "node scripts/check-docs.mjs"

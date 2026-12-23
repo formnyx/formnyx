@@ -4,6 +4,7 @@ import {
   sql,
   allowed,
   fresh,
+  hash,
   changed,
   body,
   Problem,
@@ -11,7 +12,6 @@ import {
   type C,
 } from "./core";
 import { emailConfig, decodeEmail, nativeAllowed } from "./email";
-import { hash } from "./core";
 import {
   hook,
   available,

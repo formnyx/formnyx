@@ -4,7 +4,12 @@
 
 | Environment | Exercise | Result |
 |---|---|---|
-| Windows, Node 24 | 13 Node tests, TypeScript, Vite production build, Wrangler dry run, local documentation links, deployment URL and binding checks | PASS |
+| Windows, Node 24 | 15 Node tests, TypeScript, Vite production build, Wrangler dry run, local documentation links, deployment URL and binding checks | PASS |
+| Clean Windows checkout | Installed dependencies with `npm ci`, generated fresh keys with `npm run setup`, and applied all nine migrations. `npm run verify` passed the Node, build, dry run, five Python, site and Edge browser checks together | PASS |
+| Published GitHub repository | README rendered the badge and both product screenshots. The badge opened Cloudflare sign-in with the deploy flow and `formnyx/formnyx` repository in the URL. No account or resources created through the button | PASS |
+| Readiness and setup | Readiness and setup returned 503 for an incomplete database, missing or invalid keys, reused keys and a changed master key or origin. Valid fresh and claimed installs returned 200. The claimed installation could omit the bootstrap secret | PASS |
+| Generated public site | Verified the canonical URL, Open Graph URL, social image, structured data, sitemap, robots file and isolated output directory. Rejected non-HTTPS origins, embedded credentials, paths and query strings. Used an example origin only | PASS |
+| Local email binding and Edge | Rejected a second send inside 30 seconds, blocked even the correct code after five errors, reconnected and activated with a fresh code. Confirmed one automatic alert for a live response. Repeated after making the test wait for the simulator’s asynchronous mail files | PASS |
 | Mock HTTP transports | Signed SES v2 region and sender, Resend delivery key reuse, Cloudflare REST queued, delivered, bounced and suppressed results, rejection, redirects, throttling and lost responses | PASS |
 | Edge and local Worker with nine migrations | Saved a synthetic provider, checked redaction and access denial, switched providers in the UI, rejected incorrect and reused codes, verified a local mailbox, sent one simulated alert, skipped staff tests and disconnected successfully | PASS |
 | Edge and local Worker | Owner-only snapshot credentials and destination secrets excluded from export. Prior browser regression tests passed | PASS |

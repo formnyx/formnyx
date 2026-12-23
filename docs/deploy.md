@@ -37,7 +37,20 @@ A connected build can deploy future changes. Review your own build triggers and 
 | Symptom | Check |
 |---|---|
 | Setup unavailable | Confirm both distinct secrets are installed on the runtime and migrations ran on the correct D1 database. |
+| Health returns `503` | Verify all migrations applied, the installation is outside maintenance, and the original master key and origin match. Before claiming, check both key formats and make sure the keys differ. |
 | Login works on one host only | Use the HTTPS origin used for the owner claim. |
 | No automatic jobs | Check the queue producer and consumer names, scheduled trigger and recent Worker logs. |
 | Alert is pending | Wait for the scheduled sweep and verify the project destination remains active. |
 | No deployment prompts | Check repository access and use the root Wrangler template. Keep the setup guide open while reviewing the generated configuration. |
+
+## Public project site
+
+The project page is separate from the dashboard. For a public launch, replace the sample origin with the final HTTPS domain of the marketing site.
+
+```sh
+npm run build:site -- https://www.example.org
+```
+
+Publish only the freshly generated `site-dist/` directory at that host's root. The build writes a canonical URL, local social image references, structured data, `robots.txt` and `sitemap.xml`. It publishes nothing by itself. Keep the dashboard, customer deployments and sandbox separate. Apply `X-Robots-Tag: noindex, nofollow` to any preview.
+
+After deployment, check that the page, sitemap and `/assets/social.png` load over HTTPS. Confirm the canonical URL matches the public page and submit its sitemap from a verified Search Console property. Use the public domain for the GitHub About link and `site/assets/social.png` for the repository social preview.

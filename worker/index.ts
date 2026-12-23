@@ -4,6 +4,7 @@ import { machine } from "./vault";
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { api } from "./admin";
+import { checkInstallation } from "./identity";
 import { publicApp } from "./public";
 import { Problem, uuid, ready, type Runtime } from "./core";
 
@@ -57,15 +58,12 @@ app.onError((err, c) => {
   return c.json({ error }, e.status as 400);
 });
 app.get("/healthz", async (c) => {
-  const row = await c.env.DB.prepare(
-    "SELECT maintenance,owner FROM installation WHERE id=1",
-  ).first();
-  const ok =
-    !!row &&
-    !row.maintenance &&
-    !!c.env.APP_MASTER_KEY &&
-    !!(row.owner || c.env.BOOTSTRAP_SECRET);
-  return c.json({ ready: ok }, ok ? 200 : 503);
+  try {
+    await checkInstallation(c);
+    return c.json({ ready: true });
+  } catch {
+    return c.json({ ready: false }, 503);
+  }
 });
 app.route("/api/v1/kit", kit);
 app.route("/api/v1/vault", machine);

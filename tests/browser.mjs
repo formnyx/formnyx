@@ -3,7 +3,7 @@ import { readFileSync, mkdtempSync, readdirSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { createServer } from "vite";
 
 import { tmpdir } from "node:os";
@@ -13,10 +13,16 @@ process.env.FORMNYX_TEST_STATE = dir;
 const mailDir = resolve(dir, "mail");
 mkdirSync(mailDir);
 process.env.TEMP = process.env.TMP = process.env.TMPDIR = mailDir;
-const simulatedMessages = () =>
-  readdirSync(mailDir, { recursive: true })
-    .filter((name) => name.endsWith(".txt") && name.includes("email-text"))
-    .map((name) => readFileSync(resolve(mailDir, name), "utf8"));
+// Miniflare finishes writing captured mail in waitUntil, after HTTP acceptance.
+async function simulatedMessages(count) {
+  const read = () =>
+    readdirSync(mailDir, { recursive: true })
+      .filter((name) => name.endsWith(".txt") && name.includes("email-text"))
+      .map((name) => readFileSync(resolve(mailDir, name), "utf8"))
+      .filter((text) => text.endsWith("."));
+  await expect.poll(() => read().length, { timeout: 8000 }).toBe(count);
+  return read();
+}
 execFileSync(
   process.execPath,
   [
@@ -58,6 +64,12 @@ try {
   const email = "owner@example.org";
   const click = async (name) =>
     page.getByRole("button", { name, exact: true }).click();
+  async function readiness(ready) {
+    const response = await fetch(base + "/healthz");
+    assert.equal(response.status, ready ? 200 : 503);
+    assert.deepEqual(await response.json(), { ready });
+  }
+  await readiness(true);
   await page.goto(base);
   console.log(
     "Status",
@@ -71,6 +83,7 @@ try {
   await page.getByLabel("Password").fill(password);
   await click("Create workspace");
   await page.getByText("No forms yet").waitFor();
+  await readiness(true);
   console.log("Claim and login passed");
   await click("New form");
   await page.getByRole("button", { name: /Contact/ }).click();
@@ -422,6 +435,29 @@ try {
     409,
   );
   assert.equal((await request(target + "/disable", {})).status(), 200);
+  // Never contact a remote provider. Exercise throttling and lockout on the local binding.
+  const locked = await request(notifications, {
+    channel: "email",
+    config: { provider: "native", from: "alerts@example.org", to: recipient },
+  });
+  assert.equal(locked.status(), 201);
+  const lockedPath = notifications + "/" + (await locked.json()).id;
+  assert.equal((await request(lockedPath + "/test", {})).status(), 200);
+  const first = await simulatedMessages(1);
+  const firstCode = first[0].match(/code is ([A-F0-9]{8})/i)?.[1];
+  assert.ok(firstCode);
+  assert.equal((await request(lockedPath + "/test", {})).status(), 409);
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (await request(lockedPath + "/enable", { code: "incorrect" })).status(),
+      409,
+    );
+  assert.equal(
+    (await request(lockedPath + "/enable", { code: firstCode })).status(),
+    409,
+  );
+  assert.equal((await request(lockedPath + "/disable", {})).status(), 200);
+  assert.deepEqual((await settings()).targets, []);
   await click("Alerts");
   await page.screenshot({ path: dir + "/providers.png" });
   await click("Amazon SES");
@@ -435,7 +471,8 @@ try {
   await click("Save email settings");
   await click("Send verification email");
   await page.getByLabel("Verification code").waitFor({ timeout: 6000 });
-  const code = simulatedMessages()
+  const code = (await simulatedMessages(2))
+    .filter((text) => !first.includes(text))
     .join("")
     .match(/code is ([A-F0-9]{8})/i)?.[1];
   if (!code)
@@ -464,8 +501,8 @@ try {
   const history = (await settings()).history;
   assert.equal(history.length, 1);
   assert.equal(history[0].state, "accepted");
-  const messages = simulatedMessages();
-  assert.equal(messages.length, 2);
+  const messages = await simulatedMessages(3);
+  assert.equal(messages.length, 3);
   assert.ok(!messages.join("").includes(data.email));
   await click("Disconnect email");
   await page.getByRole("button", { name: "Save email settings" }).waitFor();
@@ -481,6 +518,7 @@ try {
     confirm: "Pause intake for backup",
   });
   assert.equal(freeze.status(), 201);
+  await readiness(false);
   const permit = await freeze.json();
   const kitHeaders = { Authorization: "Bearer " + permit.token };
   const kitUrl = path + "/kit/";
@@ -526,6 +564,7 @@ try {
     (await fetch(kitUrl + "manifest", { headers: kitHeaders })).status,
     401,
   );
+  await readiness(true);
   assert.equal((await send()).status, 200);
   console.log(
     "Owner export freeze, secret exclusion, release and token retirement passed",

@@ -84,12 +84,12 @@ async function auth(c: C, reset?: (user: string, token: string) => void) {
     },
   });
 }
-export const api = new Hono<Runtime>();
-api.use("*", async (c, next) => {
+export async function checkInstallation(c: C) {
   const origin = new URL(c.req.url).origin;
-  if (c.req.method !== "GET" && c.req.header("origin") !== origin)
-    throw new Problem(403, "ORIGIN_DENIED");
-  const row = await sql(c, "SELECT * FROM installation WHERE id=1").first<{
+  const row = await sql(
+    c,
+    "SELECT instance, owner, maintenance, origin, key_check FROM installation WHERE id=1",
+  ).first<{
     owner: string | null;
     maintenance: number;
     instance: string;
@@ -110,6 +110,19 @@ api.use("*", async (c, next) => {
     equal(c.env.BOOTSTRAP_SECRET || "", c.env.APP_MASTER_KEY)
   )
     throw new Problem(503, "SETUP_REQUIRED");
+  // Verify the current schema before the first claim and during readiness probes.
+  if (!row.owner || c.req.path === "/healthz")
+    await c.env.DB.prepare(
+      "SELECT destination FROM email_confirmations LIMIT 0",
+    ).run();
+  return row;
+}
+export const api = new Hono<Runtime>();
+api.use("*", async (c, next) => {
+  const origin = new URL(c.req.url).origin;
+  if (c.req.method !== "GET" && c.req.header("origin") !== origin)
+    throw new Problem(403, "ORIGIN_DENIED");
+  const row = await checkInstallation(c);
   c.set("instance", row.instance);
   c.set("owner", row.owner);
   if (c.req.path.includes("/auth/") || c.req.path.endsWith("/setup/claim")) {

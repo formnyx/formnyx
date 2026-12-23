@@ -7,6 +7,9 @@ Follow in order. Mark work complete only after recording the test and result in 
 - [x] Add Cloudflare’s deploy button, explain secret prompts and test the deployment URL, deployment scripts and resource mapping.
 - [x] Add project-owner setup for Amazon SES, Cloudflare Email and Resend. Exercise signing, provider responses, encrypted settings, code verification, delivery and disconnect with simulated providers.
 - [x] Publish repository guides, example HTML, screenshots and a static project page with search metadata and a local demo. Check five viewport widths.
+- [x] Check the published README, Cloudflare repository handoff, and local installation from tracked files. Verify invalid keys and incomplete migrations block readiness.
+- [x] Generate and test canonical, sitemap, robots and social metadata for a chosen public site origin.
+- [ ] Publish the project site on the approved domain. Set the GitHub About description, website, topics and social image. Confirm the public site can be indexed.
 - [ ] Verify new-account creation through Cloudflare’s button and delivery to approved real mailboxes. Confirm DNS and provider access first.
 - [x] E00 · Build and exercise the Worker, static app, D1, scheduled handler, queue and guarded setup. Deploy to dedicated Free test resources with Wrangler.
 - [x] E01 · Local two-browser session revocation and single-use password recovery. Verify old password denial.

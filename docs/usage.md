@@ -24,14 +24,11 @@ if (!response.ok) throw new Error(receipt.error?.message ?? 'Check the request')
 ## Verify
 
 ```sh
-npm run check
-python -m unittest discover -s tests
 npx playwright install chromium
-npm run test:browser
-npm run test:site
+npm run verify
 ```
 
-Run `npm run setup` first. Install age v1.4.0 to include encrypted archive tests. For installed Microsoft Edge, set `BROWSER_CHANNEL=msedge` in your environment instead of installing Chromium. Browser tests use an isolated local D1 directory in your OS temporary folder, synthetic data, and port 5273. Never aim them at a real installation.
+Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on the `python` command. Install age v1.4.0 and age-keygen to include encrypted archive tests. Check for skipped cases in the Python summary. Use `npm run check` for just the Node tests, documentation checks, build and deployment dry run. For installed Microsoft Edge, set `BROWSER_CHANNEL=msedge` in your environment instead of installing Chromium. Browser tests use an isolated local D1 directory in your OS temporary folder, synthetic data, and port 5273. Never aim them at a real installation.
 
 ## Using this build
 
