@@ -10,6 +10,8 @@ import { Problem, uuid, ready, type Runtime } from "./core";
 export const app = new Hono<Runtime>();
 app.use("*", async (c, next) => {
   c.header("Cache-Control", "no-store");
+  if (c.env.STAGING === "true" || !c.req.path.startsWith("/s/"))
+    c.header("X-Robots-Tag", "noindex, nofollow");
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Referrer-Policy", "no-referrer");
   c.header(
@@ -130,6 +132,11 @@ export default {
       ).bind(now),
     ]);
     if (!r.meta.changes) return;
+    await env.DB.prepare(
+      `UPDATE destinations SET state='draft' WHERE id IN(SELECT id FROM destinations WHERE state='testing' AND coalesce(tested,created)<? LIMIT 10) AND ${ready}`,
+    )
+      .bind(now - 120000)
+      .run();
     // Prune only a contiguous expired prefix and commit its new floor atomically.
     await env.DB.batch([
       env.DB.prepare(

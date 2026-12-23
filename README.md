@@ -1,10 +1,42 @@
 # Formnyx
 
-An independently deployed form builder and shared inbox for Cloudflare Workers. This development build supports synthetic trials. Review [release gates](todo.md) and [test evidence](verification/evidence.md) before collecting real data.
+**An open-source form builder, HTML form backend and shared inbox for Cloudflare Workers.** Publish a hosted contact form or connect an existing website. Collect responses in your own D1 database and get email notifications through **Amazon SES, Cloudflare Email or Resend**.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
+
+[Deployment guide](docs/deploy.md) · [Email setup](docs/email.md) · [Examples](docs/usage.md) · [Testing](verification/evidence.md) · [Roadmap](todo.md)
+
+> **Preview release** — the Free sandbox has been exercised with synthetic data. Review the [remaining release checks](todo.md) before accepting customer data.
+
+![Formnyx Studio with a published contact form, HTML endpoint and embed settings](site/assets/studio.png)
+
+## What you can do
+
+- Build forms from templates. Preview drafts, publish versions and restore an earlier draft.
+- Use a hosted page, iframe, HTML POST or JSON API. Retry the same submission with its original idempotency key.
+- Share an inbox with your team. Assign responses, add private notes, apply rules, filter tags and export CSV or JSON.
+- Connect one email provider per project, verify its mailbox and track delivery. Slack is optional.
+- Recover deleted responses, keep an optional offline mirror and verify an encrypted installation snapshot.
+
+## Connect your first website
+
+Create an **Endpoint** in the dashboard, publish it and replace the example URL below with the POST endpoint from **Share**.
+
+```html
+<form action="https://forms.example.org/f/YOUR_PUBLIC_ID" method="post">
+  <label>Your email <input name="email" type="email" required></label>
+  <label>Message <textarea name="message" required></textarea></label>
+  <button type="submit">Send message</button>
+</form>
+```
+
+Open **Inbox** to view the response. To receive notifications, choose **Alerts**, select a provider, save the sender and recipient, then confirm the code sent to the recipient.
+
+![Project email setup for Cloudflare Email, Amazon SES and Resend](site/assets/alerts.png)
 
 ## Run locally
 
-Use Node.js 24 LTS, npm and Git.
+Use Node.js 24, npm and Git. Python 3.12+ is optional for offline tools.
 
 ```sh
 git clone https://github.com/formnyx/formnyx.git
@@ -14,59 +46,23 @@ npm run setup
 npm run dev
 ```
 
-Open [the local workspace](http://127.0.0.1:5173). Use the value of `BOOTSTRAP_SECRET` from the ignored `.dev.vars` on this machine to claim your workspace. Choose your own name, email and password (12–128 characters). Keep the same origin, including port, after claiming. The first claim creates one organization and one project. Keep `APP_MASTER_KEY` private and stable. Setup leaves an existing secret file in place.
+Open [127.0.0.1:5173](http://127.0.0.1:5173) and use the bootstrap value from the ignored `.dev.vars` file. Keep this origin stable after claiming. Use separate keys for every installation. Follow the [local testing guide](docs/usage.md#verify).
 
-## Collect a response
+## Repository map
 
-1. Choose **New form** and select a template. For existing websites, choose **Endpoint** and use your own named fields.
-2. Edit labels and keys, reorder fields and choose validation and sharing in Settings. Wait for the draft to save and select Publish.
-3. Use Test for a staff-only record without automation. Share the hosted page or copy the POST URL. Real requests to a public URL are live records.
-4. Open Inbox. Review fields, mark read, assign, comment, change status or move an item to trash. A manager can restore a response for 30 days. CSV and JSON exports cover the current page. Save each page separately.
+| Path | Purpose |
+|---|---|
+| [src](src) | React dashboard, form studio and team inbox |
+| [worker](worker) | Hono routes, D1 operations, email providers and queue consumers |
+| [shared](shared) | Form validation, rules and provider definitions |
+| [migrations](migrations) | Ordered D1 schema changes |
+| [public](public) | Hosted form client and static security headers |
+| [site](site) | Standalone project site and public screenshots |
+| [tools](tools) | Optional Python mirror and recovery utilities |
+| [tests](tests) · [scripts](scripts) | Browser tests, provider simulations and local setup |
 
-Public forms do not require accounts. Submit JSON, URL-encoded HTML or text-only multipart. For an identical retry, keep the same `Idempotency-Key` for up to seven days. A changed payload with the same key conflicts. Without a key a retry can duplicate the original. A receipt confirms persistence, not notification delivery.
+## Guides and support
 
-```js
-const key = crypto.randomUUID()
-const response = await fetch(endpoint, {
-  method: 'POST',
-  credentials: 'omit',
-  headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-  body: JSON.stringify({ name: 'Example', email: 'person@example.org', message: 'Hello' })
-})
-const receipt = await response.json()
-if (!response.ok) throw new Error(receipt.error?.message ?? 'Check the request')
-```
+[Operations and backups](OPERATIONS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
-## Verify
-
-```sh
-npm run check
-python -m unittest discover -s tests
-npx playwright install chromium
-npm run test:browser
-```
-
-Run `npm run setup` first. For installed Microsoft Edge, set `BROWSER_CHANNEL=msedge` in your environment instead of installing Chromium. Browser tests use an isolated local D1 directory under `.wrangler`, synthetic data, and port 5273. Never aim them at a real installation.
-
-## Using this build
-
-- Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Use a recovery code** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
-- **Members** creates private bearer invitations valid for 24 hours. Anyone who has the link can attempt to join. No address verification is implied. Managers control drafts and exports, operators process responses, and viewers see live response data. Grant viewer access only to people allowed to see every submitted field in the project.
-- In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
-- Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Search covers 30 days. Exports cover one page at a time and can contain personal data.
-- **Alerts** and **Safety Net** are optional. The [operations guide](OPERATIONS.md) covers notification setup, the response mirror and encrypted installation snapshots. The snapshot tool pauses intake during capture. Its restore target is an isolated offline SQLite file.
-
-## Disposable Cloudflare installation
-
-[Deploy a test copy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
-
-The guided button flow still needs a clean-account rehearsal. Inspect the generated Worker name, DB ID, producer and consumer queue, rate-limit namespaces, build commands and secrets before deployment. Use new resources and unique namespace numbers. Never attach an existing installation by accident. Set two distinct, locally generated 32-byte base64url Worker secrets named `BOOTSTRAP_SECRET` and `APP_MASTER_KEY`. The bootstrap binding may be removed after claim. Never reuse local secrets or put real values in Git.
-
-Use `npm run build` and `npm run deploy` in Workers Builds only for an authorized target. The deploy command applies remote migrations to binding DB. Keep preview deployments and version URLs disabled. For upgrades, keep the resource names, IDs, origin and master key stable. Review a release diff before merging, run checks, take an independent backup, coordinate a single production build, then verify old and new records. Never restore an old database to roll back code. See [security](SECURITY.md) before reporting problems.
-
-## Components
-
-- React and Vite dashboard with a Hono Worker, generated binding types and Zod input validation.
-- Better Auth with D1, invitation links, project membership and scoped access.
-- D1 stores forms, published versions, submissions, retry receipts and pending work. Queue messages contain event IDs. A five-minute scheduler wakes pending internal assignments and handles expiry.
-- MIT license. No central application account or telemetry endpoint.
+If Formnyx helps with your project, share an example in [GitHub Issues](https://github.com/formnyx/formnyx/issues). Remove personal data and credentials before posting.

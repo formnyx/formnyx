@@ -1,23 +1,36 @@
 {
   "name": "formnyx",
   "version": "0.1.0",
-  "description": "Independent form studio and submission inbox for Cloudflare Workers",
+  "description": "Open-source form builder, HTML form backend and shared inbox for Cloudflare Workers, with Amazon SES, Cloudflare Email and Resend notifications.",
   "scripts": {
     "setup": "node scripts/setup.mjs && wrangler types && wrangler d1 migrations apply DB --local",
     "dev": "vite --strictPort",
     "test:browser": "node tests/browser.mjs",
-    "format": "prettier --write src shared worker scripts tests vite.config.ts",
+    "test:site": "node tests/site.mjs",
+    "format": "prettier --write src shared worker scripts tests public/submit.js site/index.html site/styles.css vite.config.ts",
     "build": "wrangler types && tsc && vite build",
     "test": "node --test tests/*.test.mjs",
-    "check": "npm test && npm run build && wrangler deploy --dry-run",
-    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
+    "check": "npm run check:docs && npm test && npm run build && wrangler deploy --dry-run",
+    "deploy": "npm run db:migrate && wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "check:docs": "node scripts/check-docs.mjs"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/formnyx/formnyx.git"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "form-builder",
+    "form-backend",
+    "html-forms",
+    "self-hosted",
+    "cloudflare-workers",
+    "cloudflare-d1",
+    "email-notifications",
+    "resend",
+    "amazon-ses",
+    "form-submissions"
+  ],
   "license": "MIT",
   "type": "module",
   "bugs": {
@@ -25,6 +38,7 @@
   },
   "homepage": "https://github.com/formnyx/formnyx#readme",
   "dependencies": {
+    "aws4fetch": "1.0.20",
     "better-auth": "1.7.31",
     "hono": "5.0.4",
     "lucide-react": "1.94.0",
@@ -44,5 +58,21 @@
     "vite": "8.4.5",
     "wrangler": "4.176.2"
   },
-  "private": true
+  "private": true,
+  "cloudflare": {
+    "bindings": {
+      "BOOTSTRAP_SECRET": {
+        "description": "Create a unique 32-byte base64url key with the [setup guide](https://github.com/formnyx/formnyx/blob/main/docs/deploy.md). Save it privately for the first owner sign-in."
+      },
+      "APP_MASTER_KEY": {
+        "description": "Use a second, different 32-byte base64url key. Keep a protected backup. This key protects sessions and email credentials."
+      },
+      "DB": {
+        "description": "Use a new D1 database for this installation. The deploy command applies migrations."
+      },
+      "JOBS": {
+        "description": "Use a new queue. Keep the producer and consumer on the same queue."
+      }
+    }
+  }
 }

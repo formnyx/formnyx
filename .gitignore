@@ -13,3 +13,12 @@ worker-configuration.d.ts
 *.sqlite*
 *.age
 __pycache__/
+*.credential.xml
+*.worker-secrets.xml
+*.pem
+*.key
+*.tar
+*.sqlite-journal
+.DS_Store
+Thumbs.db
+coverage/

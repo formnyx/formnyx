@@ -304,6 +304,22 @@ publicApp.post("/f/:id", async (c) => {
     )
       throw new Problem(503, "TEMPORARILY_UNAVAILABLE");
   }
+  // The outbox is durable before the receipt. A failed wake-up is recovered by cron.
+  c.executionCtx.waitUntil(
+    sql(
+      c,
+      "SELECT id FROM deliveries WHERE submission=? AND state='pending' LIMIT 2",
+      id,
+    )
+      .all<{ id: string }>()
+      .then(async ({ results }) => {
+        if (results.length)
+          await c.env.JOBS.sendBatch(
+            results.map((row) => ({ body: { v: 1, deliveryId: row.id } })),
+          );
+      })
+      .catch(() => {}),
+  );
   if (config.autoAssign)
     c.executionCtx.waitUntil(
       c.env.JOBS.send({ v: 1, eventId: id }).catch(() => {}),

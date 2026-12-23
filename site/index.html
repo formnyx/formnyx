@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Formnyx | Open-source form builder for Cloudflare Workers</title>
+    <meta
+      name="description"
+      content="Build forms or connect your own HTML. Collect responses in a shared inbox on Cloudflare Workers and D1. Get email alerts with Amazon SES, Cloudflare Email or Resend."
+    />
+    <meta name="theme-color" content="#123f37" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:title"
+      content="Formnyx · A form builder and inbox on your own Cloudflare account"
+    />
+    <meta
+      property="og:description"
+      content="Publish a form, connect an HTML endpoint and turn submissions into team follow-ups. Open source under MIT."
+    />
+    <meta
+      property="og:image"
+      content="https://raw.githubusercontent.com/formnyx/formnyx/main/site/assets/social.png"
+    />
+    <meta
+      property="og:image:alt"
+      content="Formnyx open-source form builder with a sample project inquiry"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Formnyx · Open-source form builder and inbox"
+    />
+    <meta
+      name="twitter:description"
+      content="Self-host forms, HTML endpoints and email notifications on Cloudflare Workers."
+    />
+    <meta
+      name="twitter:image"
+      content="https://raw.githubusercontent.com/formnyx/formnyx/main/site/assets/social.png"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "Formnyx",
+        "description": "Self-hosted form builder, HTML form backend and team inbox for Cloudflare Workers.",
+        "codeRepository": "https://github.com/formnyx/formnyx",
+        "programmingLanguage": ["TypeScript", "Python"],
+        "runtimePlatform": "Cloudflare Workers",
+        "license": "https://github.com/formnyx/formnyx/blob/main/LICENSE",
+        "isAccessibleForFree": true
+      }
+    </script>
+    <script src="demo.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <a class="brand" href="#top"
+          ><img alt="" width="36" height="36" src="assets/icon.svg" />Formnyx</a
+        >
+        <nav aria-label="Main">
+          <a href="#how">How it works</a><a href="#alerts">Email alerts</a
+          ><a href="https://github.com/formnyx/formnyx/blob/main/docs/deploy.md"
+            >Setup guide</a
+          >
+        </nav>
+        <a class="github" href="https://github.com/formnyx/formnyx"
+          >GitHub <span aria-hidden="true">↗</span></a
+        >
+      </div>
+    </header>
+    <main id="top">
+      <section class="hero wrap">
+        <div class="intro">
+          <div class="eyebrow"><i></i>Open source · MIT license</div>
+          <h1>Your forms.<br /><em>Your inbox.</em></h1>
+          <p>
+            Build a form or connect your own HTML. Collect responses, assign
+            follow-ups and get email alerts, all on your own Cloudflare account.
+          </p>
+          <div class="links">
+            <a
+              class="deploy"
+              href="https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx"
+              ><svg
+                aria-hidden="true"
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path
+                  d="M6 18a4 4 0 0 1-1-7.87A7 7 0 0 1 18.8 10 4 4 0 0 1 18 18M12 21V9m-4 4 4-4 4 4"
+                /></svg
+              >Deploy to Cloudflare</a
+            >
+            <a
+              href="https://github.com/formnyx/formnyx/blob/main/docs/deploy.md"
+              >Read the guide ↗</a
+            >
+          </div>
+          <small>Preview release · Use synthetic data while testing.</small>
+        </div>
+        <div class="paper" aria-label="Interactive sample form">
+          <div class="card">
+            <div class="meta">
+              <span class="monogram">F</span><span>Sample form</span
+              ><span>01 / 01</span>
+            </div>
+            <div id="sample">
+              <h2>Project inquiry</h2>
+              <div class="example"><span>Your name</span>Alex Morgan</div>
+              <div class="example">
+                <span>What do you need?</span>A new website for our studio.
+              </div>
+              <button id="try" type="button">
+                Try a sample submission <span aria-hidden="true">→</span>
+              </button>
+            </div>
+            <div id="receipt" hidden>
+              <h2 tabindex="-1">Team inbox</h2>
+              <div class="example">
+                <span>New · Project inquiry</span><strong>Alex Morgan</strong>
+              </div>
+              <div class="example">
+                <span>Assigned to Studio</span>A new website for our studio.
+              </div>
+              <button id="again" type="button">
+                Back to sample form <span aria-hidden="true">↩</span>
+              </button>
+            </div>
+            <div class="muted">Local demo · Nothing is sent</div>
+          </div>
+        </div>
+      </section>
+      <section class="feature" id="how">
+        <div class="wrap">
+          <div class="eyebrow">How it works</div>
+          <h2>A form builder and an HTML backend</h2>
+          <div class="cols">
+            <article>
+              <b>01</b>
+              <h3>Start with a template</h3>
+              <p>
+                Edit a contact form, waitlist or survey. Publish a link or embed
+                it. Existing HTML forms can post directly to the endpoint.
+              </p>
+            </article>
+            <article>
+              <b>02</b>
+              <h3>Collect each response</h3>
+              <p>
+                Submissions land in your D1 database. A retry with the same key
+                and payload returns the original receipt.
+              </p>
+            </article>
+            <article>
+              <b>03</b>
+              <h3>Work from one inbox</h3>
+              <p>
+                Tag leads with rules, assign teammates, add private notes and
+                export a page of responses as CSV or JSON.
+              </p>
+            </article>
+          </div>
+          <img
+            class="product"
+            loading="lazy"
+            src="assets/studio.png"
+            width="1366"
+            height="880"
+            alt="Formnyx Studio sharing a published contact form with an HTML endpoint and hosted link"
+          />
+        </div>
+      </section>
+      <section id="alerts" class="wrap details">
+        <div>
+          <div class="eyebrow">Email notifications</div>
+          <h2>Choose how your team gets notified.</h2>
+          <p>
+            Connect Amazon SES, Cloudflare Email or Resend from the Alerts
+            screen. Verify a mailbox once. New live submissions automatically
+            queue a notification without including private answers.
+          </p>
+          <a href="https://github.com/formnyx/formnyx/blob/main/docs/email.md"
+            >Connect an email provider ↗</a
+          >
+        </div>
+        <img
+          class="product"
+          loading="lazy"
+          src="assets/alerts.png"
+          width="1366"
+          height="880"
+          alt="Formnyx project email setup with a choice of Cloudflare Email, Amazon SES and Resend"
+        />
+      </section>
+      <section class="wrap faq">
+        <h2>Before you deploy</h2>
+        <details>
+          <summary>Can I try Formnyx with a Cloudflare Free account?</summary>
+          <p>
+            Yes. We tested a small isolated installation with a Worker, D1 and a
+            Queue. Provider limits and delivery charges depend on your account
+            and traffic.
+            <a
+              href="https://github.com/formnyx/formnyx/blob/main/verification/evidence.md"
+              >See what was tested.</a
+            >
+          </p>
+        </details>
+        <details>
+          <summary>Do I have to rebuild an existing contact form?</summary>
+          <p>
+            No. Create an Endpoint, publish it and point your HTML form’s POST
+            action at the new URL. You can also use fetch and JSON.
+          </p>
+        </details>
+        <details>
+          <summary>Where are the responses stored?</summary>
+          <p>
+            In the Cloudflare account you deploy to. You can export responses or
+            keep an optional offline copy.
+            <a href="https://github.com/formnyx/formnyx/blob/main/OPERATIONS.md"
+              >Read the backup guide.</a
+            >
+          </p>
+        </details>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap nav">
+        <strong>Formnyx</strong
+        ><a href="https://github.com/formnyx/formnyx">Source code</a
+        ><a href="https://github.com/formnyx/formnyx/blob/main/SECURITY.md"
+          >Security</a
+        ><a href="https://github.com/formnyx/formnyx/blob/main/todo.md"
+          >Roadmap</a
+        >
+      </div>
+    </footer>
+  </body>
+</html>

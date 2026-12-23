@@ -1,5 +1,19 @@
 # Verification record
 
+## 23 December 2026 · Deployment and email updates
+
+| Environment | Exercise | Result |
+|---|---|---|
+| Windows, Node 24 | 13 Node tests, TypeScript, Vite production build, Wrangler dry run, local documentation links, deployment URL and binding checks | PASS |
+| Mock HTTP transports | Signed SES v2 region and sender, Resend delivery key reuse, Cloudflare REST queued, delivered, bounced and suppressed results, rejection, redirects, throttling and lost responses | PASS |
+| Edge and local Worker with nine migrations | Saved a synthetic provider, checked redaction and access denial, switched providers in the UI, rejected incorrect and reused codes, verified a local mailbox, sent one simulated alert, skipped staff tests and disconnected successfully | PASS |
+| Edge and local Worker | Owner-only snapshot credentials and destination secrets excluded from export. Prior browser regression tests passed | PASS |
+| Windows, Python 3.14 and age v1.4.0 | All five backup and encrypted offline reconstruction tests passed with the updated schema | PASS |
+| Static site in Edge | 320, 390, 768, 1024 and 1366 pixel viewport checks, sample submission toggle, no external demo requests, correct Cloudflare button destination | PASS |
+| Cloudflare Free sandbox | Migration 0009 and new Worker deployed. Saved and disconnected synthetic Cloudflare, SES and Resend configurations. Secrets redacted, activation denied without proof, zero outbound messages and existing alert state unchanged. Rechecked preview, health and login after deployment | PASS |
+
+Provider network requests were mocked or captured by the local email binding. No message was sent to a real mailbox. Real provider accounts, domain verification, deliverability, a clean-account button installation, and paid-plan tests require separate evidence.
+
 ## 23 December 2026 · Isolated development candidate
 
 | Environment | Exercise | Result |

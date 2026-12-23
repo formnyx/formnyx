@@ -20,7 +20,7 @@ export async function deliver(env: Env, id: string) {
     .bind(claim.destination, id, fence, Date.now() + 8000)
     .first<Destination & { instance: string }>();
   const outcome = target
-    ? await notify(env, target.instance, target, false)
+    ? await notify(env, target.instance, target, false, id)
     : "cancelled";
   const retry = outcome === "limited" && claim.attempts < 5;
   const state = retry ? "pending" : outcome === "limited" ? "failed" : outcome;

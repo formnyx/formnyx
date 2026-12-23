@@ -4,7 +4,7 @@ export const hook = z
   .regex(
     /^https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]{8,32}\/[A-Z0-9]{8,32}\/[A-Za-z0-9_-]{20,96}$/,
   );
-export const mailbox = z.email().max(254);
+import { sendEmail, decodeEmail, configured } from "./email.ts";
 declare global {
   interface Env {
     EMAIL?: SendEmail;
@@ -21,10 +21,9 @@ export type Destination = {
 };
 export const available = (env: Env) => ({
   slack: env.ENABLE_SLACK === "true",
-  email:
-    !!env.EMAIL &&
-    mailbox.safeParse(env.EMAIL_FROM).success &&
-    mailbox.safeParse(env.EMAIL_TO).success,
+  email: true,
+  native: !!env.EMAIL,
+  configured: configured(env),
 });
 const utf8 = new TextEncoder();
 const encode = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
@@ -69,50 +68,47 @@ export async function seal(
   return encode(iv) + "." + encode(new Uint8Array(bytes));
 }
 export type Outcome = "accepted" | "failed" | "unknown" | "limited";
+export async function unseal(env: Env, instance: string, d: Destination) {
+  const [iv, encrypted] = d.secret.split(".");
+  return new TextDecoder().decode(
+    await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: decode(iv), additionalData: aad(d) },
+      await key(env.APP_MASTER_KEY, instance),
+      decode(encrypted),
+    ),
+  );
+}
 export async function notify(
   env: Env,
   instance: string,
   d: Destination,
   test: boolean,
+  deliveryId: string = crypto.randomUUID(),
+  code?: string,
 ): Promise<Outcome> {
   if (!available(env)[d.channel]) return "failed";
   const text = test
-    ? "Formnyx notification test. No response data was sent."
+    ? code
+      ? "Your Formnyx verification code is " +
+        code +
+        ". It expires in 15 minutes. If you did not request this, ignore this email."
+      : "Formnyx notification test. No response data was sent."
     : "A new response is available in your Formnyx inbox.";
   let target: string;
   try {
-    const [iv, encrypted] = d.secret.split(".");
-    target = new TextDecoder().decode(
-      await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: decode(iv), additionalData: aad(d) },
-        await key(env.APP_MASTER_KEY, instance),
-        decode(encrypted),
-      ),
-    );
+    target = await unseal(env, instance, d);
   } catch {
     return "failed";
   }
   try {
     if (d.channel === "email") {
-      if (target !== JSON.stringify([env.EMAIL_FROM, env.EMAIL_TO]))
-        return "failed";
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let config;
       try {
-        const res = await Promise.race([
-          env.EMAIL!.send({
-            from: env.EMAIL_FROM!,
-            to: env.EMAIL_TO!,
-            subject: test ? "Formnyx test" : "New Formnyx response",
-            text,
-          }),
-          new Promise<null>((r) => {
-            timer = setTimeout(() => r(null), 8000);
-          }),
-        ]);
-        return res?.messageId ? "accepted" : "unknown";
-      } finally {
-        clearTimeout(timer);
+        config = decodeEmail(env, target);
+      } catch {
+        return "failed";
       }
+      return await sendEmail(env, config, text, test, deliveryId);
     }
     if (!hook.safeParse(target).success) return "failed";
     const response = await fetch(target, {

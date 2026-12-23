@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, mkdtempSync, readdirSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chromium } from "@playwright/test";
 import { createServer } from "vite";
 
-const dir = mkdtempSync(resolve(".wrangler/test-"));
+import { tmpdir } from "node:os";
+// Use a short per-run root so the local mail and SQLite paths also work on Windows.
+const dir = mkdtempSync(resolve(tmpdir(), "formnyx-"));
 process.env.FORMNYX_TEST_STATE = dir;
+const mailDir = resolve(dir, "mail");
+mkdirSync(mailDir);
+process.env.TEMP = process.env.TMP = process.env.TMPDIR = mailDir;
+const simulatedMessages = () =>
+  readdirSync(mailDir, { recursive: true })
+    .filter((name) => name.endsWith(".txt") && name.includes("email-text"))
+    .map((name) => readFileSync(resolve(mailDir, name), "utf8"));
 execFileSync(
   process.execPath,
   [
@@ -363,7 +372,108 @@ try {
     await ctx.get(path + projectPath + "/notifications")
   ).json();
   assert.equal(alerts.history.length, 0);
-  assert.equal(alerts.available.email, false);
+  assert.equal(alerts.available.email, true);
+  assert.equal(alerts.available.native, true);
+  assert.deepEqual(alerts.targets, []);
+  const notifications = projectPath + "/notifications";
+  const settings = async () =>
+    await (await ctx.get(path + notifications)).json();
+  const fake = "re_" + randomBytes(24).toString("hex");
+  const recipient = "team@example.org";
+  const config = {
+    provider: "resend",
+    from: "sender@example.org",
+    to: recipient,
+    token: fake,
+  };
+  assert.equal(
+    (await post(notifications, { channel: "email", config })).status(),
+    409,
+  );
+  assert.equal(
+    (
+      await request(notifications, {
+        channel: "email",
+        config: { ...config, to: "x@example.org\r\nCc: somebody@example.org" },
+      })
+    ).status(),
+    422,
+  );
+  assert.equal(
+    (
+      await request(notifications, {
+        channel: "email",
+        config: { ...config, endpoint: "https://example.org" },
+      })
+    ).status(),
+    422,
+  );
+  const draft = await request(notifications, { channel: "email", config });
+  assert.equal(draft.status(), 201);
+  const target = notifications + "/" + (await draft.json()).id;
+  const masked = await settings();
+  assert.equal(masked.targets[0].provider, "resend");
+  assert.ok(
+    !JSON.stringify(masked).includes(fake) &&
+      !JSON.stringify(masked).includes(recipient),
+  );
+  assert.equal(
+    (await request(target + "/enable", { code: "WRONG" })).status(),
+    409,
+  );
+  assert.equal((await request(target + "/disable", {})).status(), 200);
+  await click("Alerts");
+  await page.screenshot({ path: dir + "/providers.png" });
+  await click("Amazon SES");
+  await page.getByLabel("AWS region").selectOption("eu-west-1");
+  await click("Resend");
+  await page.getByLabel("Resend API key").waitFor();
+  await click("Cloudflare Email");
+  await page.getByLabel("Sender address").fill("alerts@example.org");
+  await page.getByLabel("Recipient address").fill(recipient);
+  await page.screenshot({ path: dir + "/alerts.png" });
+  await click("Save email settings");
+  await click("Send verification email");
+  await page.getByLabel("Verification code").waitFor({ timeout: 6000 });
+  const code = simulatedMessages()
+    .join("")
+    .match(/code is ([A-F0-9]{8})/i)?.[1];
+  if (!code)
+    throw new Error(
+      "No simulated message captured in the disposable mail directory.",
+    );
+  const mail = notifications + "/" + (await settings()).targets[0].id;
+  assert.equal(
+    (await request(mail + "/enable", { code: "invalid" })).status(),
+    409,
+  );
+  await page.getByLabel("Verification code").fill(code);
+  await click("Verify and enable");
+  await page.getByText("Active", { exact: true }).waitFor();
+  assert.equal((await request(mail + "/enable", { code })).status(), 409);
+  assert.equal(
+    (await request("/forms/" + form.id + "/test-submissions", data)).status(),
+    201,
+  );
+  assert.equal((await settings()).history.length, 0);
+  assert.equal((await sendFresh()).status, 201);
+  for (let tries = 0; tries < 30; tries++) {
+    if ((await settings()).history[0]?.state === "accepted") break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  const history = (await settings()).history;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].state, "accepted");
+  const messages = simulatedMessages();
+  assert.equal(messages.length, 2);
+  assert.ok(!messages.join("").includes(data.email));
+  await click("Disconnect email");
+  await page.getByRole("button", { name: "Save email settings" }).waitFor();
+  assert.equal((await sendFresh()).status, 201);
+  assert.equal((await settings()).history.length, 1);
+  console.log(
+    "Email setup, mailbox verification, immediate queue delivery and disconnection passed",
+  );
   console.log(
     "Rule revision, tag filter, atomic bulk update and disabled alerts passed",
   );
@@ -379,6 +489,19 @@ try {
   ).json();
   assert.equal(metadata.exportId, permit.exportId);
   assert.equal(metadata.counts.user, 2);
+  assert.equal(metadata.schemaVersion, 9);
+  assert.equal(
+    (await fetch(kitUrl + "page/email_confirmations", { headers: kitHeaders }))
+      .status,
+    404,
+  );
+  const savedTargets = await (
+    await fetch(kitUrl + "page/destinations", { headers: kitHeaders })
+  ).json();
+  assert.ok(
+    savedTargets.items.length > 0 &&
+      savedTargets.items.every((x) => !("secret" in x)),
+  );
   assert.equal((await sendFresh()).status, 503);
   assert.equal(
     (await fetch(kitUrl + "page/account", { headers: kitHeaders })).status,

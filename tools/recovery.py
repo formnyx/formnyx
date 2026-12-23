@@ -114,7 +114,7 @@ class Source:
             self.token = grant["token"]
             try:
                 metadata = self.call("kit/manifest")
-                require(metadata["exportId"] == grant["exportId"] and metadata["schemaVersion"] == 8)
+                require(metadata["exportId"] == grant["exportId"] and metadata["schemaVersion"] in (8, 9))
                 files = {}
                 total = 0
                 for name in FIELDS:
@@ -140,7 +140,7 @@ class Source:
                     files[file.name] = {"bytes": file.stat().st_size, "recordCount": tally, "sha256": digest.hexdigest()}
                 require(self.call("kit/manifest") == metadata, "Snapshot expired or changed.")
                 manifest = dict(formatVersion=1, scope="installation", source=self.origin,
-                                applicationVersion=metadata["applicationVersion"], schemaVersion=8,
+                                applicationVersion=metadata["applicationVersion"], schemaVersion=metadata["schemaVersion"],
                                 exportId=grant["exportId"], installationId=metadata["installationId"],
                                 freezeStartedAt=utc(metadata["started"]), completedAt=utc(),
                                 omissions=["credentials", "sessions", "invitations", "tokens", "provider secrets",
@@ -203,7 +203,7 @@ def unpack(archive, identity, directory):
                 if i == 0:
                     require(item.size <= 65536)
                     manifest = parse(src.read())
-                    require(manifest["formatVersion"] == 1 and manifest["schemaVersion"] == 8 and
+                    require(manifest["formatVersion"] == 1 and manifest["schemaVersion"] in (8, 9) and
                             manifest["scope"] == "installation" and manifest["applicationVersion"] == "0.1.0")
                     require(set(manifest["files"]) == set(expected[1:]))
                     require(str(UUID(manifest["exportId"])) == manifest["exportId"])
@@ -230,7 +230,7 @@ def reconstruct(directory, manifest):
     """Rebuild in a new quarantined SQLite file. Never run SQL from an archive."""
     output = directory / "offline.sqlite"
     with closing(sqlite3.connect(output)) as db:
-        migrations = sorted((ROOT / "migrations").glob("*.sql"))
+        migrations = sorted((ROOT / "migrations").glob("*.sql"))[:manifest["schemaVersion"]]
         require(len(migrations) == manifest["schemaVersion"])
         for migration in migrations:
             db.executescript(migration.read_text(encoding="utf-8"))

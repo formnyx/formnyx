@@ -5,6 +5,10 @@ export default defineConfig({
   plugins: [
     react(),
     cloudflare({
+      // Wrangler captures test messages locally. This binding is never remote.
+      config: process.env.FORMNYX_TEST_STATE
+        ? { send_email: [{ name: "EMAIL", remote: false }] }
+        : undefined,
       persistState: process.env.FORMNYX_TEST_STATE
         ? { path: process.env.FORMNYX_TEST_STATE }
         : true,
