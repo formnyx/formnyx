@@ -70,13 +70,39 @@ try {
     assert.deepEqual(await response.json(), { ready });
   }
   await readiness(true);
+  async function capture(name, mobile = false) {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect.getTiming().iterations === 1)
+          .map((a) => a.finished.catch(() => {})),
+      );
+    });
+    await page.screenshot({ path: dir + "/" + name + ".png" });
+    if (!mobile) return;
+    for (const width of [320, 390, 768, 1024]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (width === 390)
+        await page.screenshot({ path: dir + "/" + name + "-mobile.png" });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - innerWidth,
+      );
+      assert.ok(
+        overflow <= 0,
+        name + " overflows by " + overflow + "px at " + width,
+      );
+    }
+    await page.setViewportSize({ width: 1366, height: 880 });
+  }
   await page.goto(base);
   console.log(
     "Status",
     await (await fetch(base + "/api/v1/setup/status")).text(),
   );
   await page.getByLabel("Bootstrap secret").waitFor();
-  await page.screenshot({ path: dir + "/setup.png" });
+  await capture("setup", true);
   await page.getByLabel("Bootstrap secret").fill(proof);
   await page.getByLabel("Your name").fill("Test Owner");
   await page.getByLabel("Email address").fill(email);
@@ -85,8 +111,22 @@ try {
   await page.getByText("No forms yet").waitFor();
   await readiness(true);
   console.log("Claim and login passed");
+  await capture("dashboard", true);
+  await click("New project");
+  await page.getByLabel("Project name").waitFor();
+  await click("Cancel");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Search workspace").fill("analytic");
+  await page.getByLabel("Search workspace").press("Enter");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await page.getByRole("heading", { name: "Analytics", exact: true }).waitFor();
+  await click("Forms");
   await click("New form");
   await page.getByRole("button", { name: /Contact/ }).click();
+  await click("Mobile preview");
+  await expect(page.locator(".paper")).toHaveCSS("max-width", "375px");
+  await click("Desktop preview");
   await click("Publish");
   await page.getByLabel("Hosted link", { exact: true }).waitFor();
   const hosted = await page
@@ -95,7 +135,7 @@ try {
   const endpoint = await page
     .getByLabel("POST endpoint", { exact: true })
     .inputValue();
-  await page.screenshot({ path: dir + "/studio.png" });
+  await capture("studio", true);
   const publicPage = await browser.newPage({
     javaScriptEnabled: false,
     viewport: { width: 390, height: 844 },
@@ -125,7 +165,13 @@ try {
   assert.equal((await send({ ...data, name: "Conflict" })).status, 409);
   console.log("20 concurrent retries and conflict passed");
   await click("Forms");
+  await page.getByLabel("Find a form").fill("no matches");
+  await click("Clear filters");
+  await page.getByRole("button", { name: "Open studio" }).waitFor();
+  await capture("forms", true);
   await click("Inbox");
+  await page.locator(".entry").first().waitFor();
+  await capture("inbox", true);
   await page.locator(".entry").getByText("Retry", { exact: true }).click();
   page.on("dialog", (d) => d.accept());
   await click("Move to trash");
@@ -459,7 +505,8 @@ try {
   assert.equal((await request(lockedPath + "/disable", {})).status(), 200);
   assert.deepEqual((await settings()).targets, []);
   await click("Alerts");
-  await page.screenshot({ path: dir + "/providers.png" });
+  await page.getByRole("button", { name: "Amazon SES" }).waitFor();
+  await capture("providers", true);
   await click("Amazon SES");
   await page.getByLabel("AWS region").selectOption("eu-west-1");
   await click("Resend");
@@ -467,7 +514,7 @@ try {
   await click("Cloudflare Email");
   await page.getByLabel("Sender address").fill("alerts@example.org");
   await page.getByLabel("Recipient address").fill(recipient);
-  await page.screenshot({ path: dir + "/alerts.png" });
+  await capture("alerts");
   await click("Save email settings");
   await click("Send verification email");
   await page.getByLabel("Verification code").waitFor({ timeout: 6000 });

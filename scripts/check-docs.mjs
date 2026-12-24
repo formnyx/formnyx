@@ -59,7 +59,22 @@ for (const [, asset] of html.matchAll(/(?:src|href)="([^"#]+)"/g)) {
       "Missing site asset " + asset,
     );
 }
-assert.ok(existsSync("site/assets/social.png"));
+const card = readFileSync("site/assets/social.png");
+assert.deepEqual([card.readUInt32BE(16), card.readUInt32BE(20)], [1280, 640]);
+assert.ok(card.length < 1000000);
+for (const path of ["README.md", "docs/compare.md", "site/index.html"]) {
+  const doc = read(path);
+  for (const source of [
+    "https://help.formspree.io/articles/account-management/account-limits",
+    "https://web3forms.com/pricing",
+    "https://formspark.io/pricing",
+  ])
+    assert.ok(
+      doc.includes(source),
+      path + " needs a comparison source for " + source,
+    );
+  assert.doesNotMatch(doc, /\bunlimited (?:form )?submissions\b/i);
+}
 assert.match(read("index.html"), /noindex/);
 console.log(
   "Deploy links, binding prompts, queue mapping, local docs and project metadata verified.",

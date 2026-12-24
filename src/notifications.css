@@ -18,10 +18,10 @@
   min-height: 64px;
 }
 .provider-choice button[aria-pressed="true"] {
-  background: #f0f9f4;
-  box-shadow: inset 0 0 0 1px var(--green);
-  border-color: var(--green);
-  color: var(--green);
+  background: #f1f7ff;
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .provider-choice button svg {
   margin-left: auto;
@@ -65,7 +65,7 @@
   line-height: 1.45;
 }
 .privacy svg {
-  color: var(--green);
+  color: var(--accent);
   flex-shrink: 0;
 }
 .alert-actions {
@@ -85,5 +85,79 @@
   }
   .notifications button {
     white-space: normal;
+  }
+}
+
+.steps {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  list-style: none;
+  padding: 15px 0;
+  border-block: 1px solid var(--line);
+}
+.steps li {
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #55677e;
+  font-weight: 600;
+  flex: auto;
+}
+.steps li:not(:last-child)::after {
+  content: "";
+  height: 1px;
+  background: var(--line);
+  flex: 1;
+  margin-left: 6px;
+}
+.steps b {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 23px;
+  height: 23px;
+  font-size: 12px;
+  background: #eef1f7;
+}
+.steps [aria-current] {
+  color: var(--accent);
+}
+.steps [aria-current] b {
+  background: var(--accent);
+  color: white;
+}
+.steps .complete {
+  color: #147456;
+}
+.notifications .panel {
+  gap: 18px;
+}
+.notifications h3 + p {
+  font-size: 14px;
+  margin-top: 3px;
+}
+.notifications .email-setup p {
+  font-size: 14px;
+  color: #445473;
+}
+.stamp svg {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 600px) {
+  .steps {
+    align-items: start;
+    gap: 6px;
+  }
+  .steps li {
+    flex: 1;
+    flex-direction: column;
+    text-align: center;
+    font-size: 12px;
+  }
+  .steps li:not(:last-child)::after {
+    display: none;
   }
 }

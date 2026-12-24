@@ -1,5 +1,11 @@
 # Forms, inbox and development
 
+## Navigate the dashboard
+
+Press **Ctrl K** on Windows or Linux, or **⌘ K** on macOS, to search workspace pages. Owners and managers can also open a recent form by name. Press Enter for the first match or Tab to a specific result. Escape closes the dialog. On small screens, choose a section from the page menu below the workspace picker.
+
+In **Forms**, filter the 50 most recent forms by name and status. In Studio, switch the preview between desktop and mobile widths. These controls only change the preview. Your system’s reduced motion setting disables the interface transitions.
+
 ## Collect a response
 
 1. Choose **New form** and select a template. For existing websites, choose **Endpoint** and use your own named fields.

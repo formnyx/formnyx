@@ -40,6 +40,9 @@
   },
   "homepage": "https://github.com/formnyx/formnyx#readme",
   "dependencies": {
+    "@astryxdesign/core": "0.7.33",
+    "@astryxdesign/theme-neutral": "0.7.33",
+    "@stylexjs/stylex": "0.19.2",
     "aws4fetch": "1.0.20",
     "better-auth": "1.7.31",
     "hono": "5.0.4",

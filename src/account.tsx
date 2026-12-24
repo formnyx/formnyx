@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, date, message } from "./client";
-import { CopyRow } from "./studio";
+import { CopyRow } from "./components";
 export function Account() {
   const [created, set] = useState<number | null>();
   const [code, show] = useState("");

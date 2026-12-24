@@ -1,3 +1,14 @@
+import { Button } from "@astryxdesign/core/Button";
+import {
+  Monitor,
+  Smartphone,
+  Settings2,
+  PanelsTopLeft,
+  Share2,
+  Workflow,
+  History,
+  FlaskConical,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
@@ -6,8 +17,6 @@ import {
   Plus,
   ArrowLeft,
   ExternalLink,
-  Copy,
-  Check,
   Send,
 } from "lucide-react";
 import { choices, types, type Config, type Field } from "../shared/form";
@@ -19,37 +28,7 @@ import {
   type FormDetail,
   type Member,
 } from "./client";
-export function CopyRow({ value, label }: { value: string; label: string }) {
-  const [done, set] = useState(false);
-  return (
-    <div>
-      <span className="label">{label}</span>
-      <div className="copy">
-        <input
-          onFocus={(e) => e.target.select()}
-          aria-label={label}
-          value={value}
-          readOnly
-        />
-        <button
-          className="icon"
-          aria-label={"Copy " + label}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(value);
-              set(true);
-              setTimeout(() => set(false), 1600);
-            } catch {
-              alert("Select the text to copy manually.");
-            }
-          }}
-        >
-          {done ? <Check /> : <Copy />}
-        </button>
-      </div>
-    </div>
-  );
-}
+import { CopyRow } from "./components";
 function Input({ field: f }: { field: Field }) {
   const props = { name: f.key, required: f.required };
   if (choices(f.type) && f.type !== "select")
@@ -95,7 +74,7 @@ function Input({ field: f }: { field: Field }) {
   );
 }
 import { Rules } from "./rules";
-export function Studio({
+export default function Studio({
   initial,
   members,
   close,
@@ -208,6 +187,7 @@ export function Studio({
     });
     select(d.fields.length);
   };
+  const [mobile, setMobile] = useState(false);
   const live = tab === "Test" ? form.live : d;
   return (
     <main className="studio">
@@ -219,16 +199,22 @@ export function Studio({
         >
           <ArrowLeft /> Forms
         </button>
-        <span className="grow">{d.name}</span>
+        <span className="grow form-title">
+          <img src="/icon.svg" width="22" height="22" alt="" />
+          {d.name}
+        </span>
         <small role="status">
           {busy ? "Saving…" : dirty ? "Unsaved" : notice || form.status}
         </small>
         <button disabled={!dirty || busy || conflict} onClick={save}>
           Save
         </button>
-        <button
-          className="primary"
-          disabled={
+        <Button
+          label="Publish"
+          icon={<Send />}
+          className="cta"
+          variant="primary"
+          isDisabled={
             form.status === "archived" ||
             busy ||
             dirty ||
@@ -236,10 +222,7 @@ export function Studio({
             (d.hosted && !d.fields.length)
           }
           onClick={() => action("publish")}
-        >
-          <Send />
-          Publish
-        </button>
+        />
       </header>
       {err && (
         <div className="error" role="alert">
@@ -252,9 +235,17 @@ export function Studio({
           )}
         </div>
       )}
-      <div className="tabs">
-        {["Build", "Settings", "Rules", "Share", "Test", "History"].map((x) => (
+      <nav aria-label="Form studio" className="tabs">
+        {Object.entries({
+          Build: PanelsTopLeft,
+          Settings: Settings2,
+          Rules: Workflow,
+          Share: Share2,
+          Test: FlaskConical,
+          History,
+        }).map(([x, Icon]) => (
           <button
+            aria-current={tab === x ? "page" : undefined}
             className={tab === x ? "selected" : ""}
             key={x}
             onClick={() => {
@@ -262,12 +253,13 @@ export function Studio({
               note("");
             }}
           >
+            <Icon />
             {x}
           </button>
         ))}
-      </div>
+      </nav>
       <div className="studioGrid">
-        <aside>
+        <aside key={tab}>
           {tab === "Build" && (
             <>
               <h3>Form fields</h3>
@@ -568,10 +560,32 @@ export function Studio({
             </>
           )}
         </aside>
-        <section className="preview">
-          <span className="kicker">
-            {tab === "Test" ? "Test submission" : "Draft preview"}
-          </span>
+        <section className={"preview" + (mobile ? " phone" : "")}>
+          <div className="preview-tools">
+            <span className="kicker">
+              {tab === "Test" ? "Test submission" : "Draft preview"}
+            </span>
+            <div role="group" aria-label="Preview width">
+              <button
+                className="icon"
+                type="button"
+                aria-label="Desktop preview"
+                aria-pressed={!mobile}
+                onClick={() => setMobile(false)}
+              >
+                <Monitor />
+              </button>
+              <button
+                className="icon"
+                type="button"
+                aria-label="Mobile preview"
+                aria-pressed={mobile}
+                onClick={() => setMobile(true)}
+              >
+                <Smartphone />
+              </button>
+            </div>
+          </div>
           {live ? (
             <form
               className="paper stack"

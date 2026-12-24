@@ -1,3 +1,5 @@
+import { Button } from "@astryxdesign/core/Button";
+import { Cloud, Send, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   BellRing,
@@ -212,6 +214,30 @@ export function Notifications({
             <p>Get an email when someone submits a live response.</p>
           </div>
         </div>
+        {owner && data && (
+          <ol className="steps" aria-label="Email setup progress">
+            {["Connect provider", "Verify mailbox", "Active alerts"].map(
+              (title, i) => {
+                const stage =
+                  email?.state === "active"
+                    ? 2
+                    : email?.state === "tested"
+                      ? 1
+                      : 0;
+                return (
+                  <li
+                    key={title}
+                    aria-current={stage === i ? "step" : undefined}
+                    className={i < stage ? "complete" : ""}
+                  >
+                    {i < stage ? <CheckCircle2 /> : <b>{i + 1}</b>}
+                    {title}
+                  </li>
+                );
+              },
+            )}
+          </ol>
+        )}
         {data &&
           (!email ? (
             owner ? (
@@ -232,7 +258,13 @@ export function Notifications({
                       }}
                     >
                       <span aria-hidden="true" className={"stamp " + p}>
-                        {p === "cloudflare" ? "CF" : p === "ses" ? "SES" : "R"}
+                        {p === "cloudflare" ? (
+                          <Cloud />
+                        ) : p === "ses" ? (
+                          <Send />
+                        ) : (
+                          "R"
+                        )}
                       </span>
                       {providers[p]}
                       {p === provider && <CheckCircle2 />}
@@ -379,9 +411,14 @@ export function Notifications({
                     recipient before enabling alerts.
                   </small>
                   <div className="row">
-                    <button className="primary" disabled={busy}>
-                      Save email settings
-                    </button>
+                    <Button
+                      className="cta"
+                      variant="primary"
+                      icon={<KeyRound />}
+                      type="submit"
+                      label="Save email settings"
+                      isLoading={busy}
+                    />
                   </div>
                 </form>
               </>

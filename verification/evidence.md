@@ -1,5 +1,18 @@
 # Verification record
 
+## 24 December 2026 · Interface and discovery
+
+| Environment | Exercise | Result |
+|---|---|---|
+| Windows, Node 24 and Edge | `npm run verify` passed 15 Node tests, five Python tests with age, TypeScript, production build, Wrangler dry run, static site and local Worker browser suites. The suite deliberately rejects invalid passwords and backup keys. | PASS |
+| Local Worker | Checked setup, workspace, forms, Studio, inbox and alerts at 320, 390, 768, 1024 and 1366 pixels. Tested the workspace dialog, keyboard search, Enter selection, form filtering and the desktop/mobile switch. Checked the layout after correcting crowded tabs and clipped filters. | PASS |
+| Static site | Tested both deploy links, local demo, comparison and FAQ. Checked normal and reduced motion and both successful and denied clipboard access with a simulated clipboard. No external demo requests. Verified a 1280 × 640 share image below 1 MB. | PASS |
+| Clean copy of the staged files | Installed 149 dependencies from the lockfile, applied all nine local migrations, and ran `npm run check` with 15 passing tests and a successful dry run. npm reported zero known vulnerabilities. | PASS |
+| Cloudflare Free sandbox | Verified health, demo, deployment links and preview noindex header. Signed in with a synthetic owner, navigated to Alerts using keyboard search, selected Forms on mobile, opened Studio and signed out. Checked that dashboard and Studio scripts loaded on demand. No page errors or off-origin requests observed. | PASS |
+| Vite production output | The initial script went from 775.08 kB with the new UI in one bundle to 233.03 kB after splitting. Gzipped entry size was 74.12 kB. Dashboard and Studio scripts load separately. These are bundle sizes, not a network speed test. | PASS |
+
+The comparison uses provider pages checked on 23 December. No conversion, search position or social reach data have been collected. See the [measurement plan](../docs/discovery.md).
+
 ## 23 December 2026 · Deployment and email updates
 
 | Environment | Exercise | Result |

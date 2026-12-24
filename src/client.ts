@@ -167,3 +167,8 @@ export const templates: Record<string, Config> = {
     fields: [],
   },
 };
+
+export async function logout() {
+  await api("/auth/logout", "POST", {});
+  location.replace("/login");
+}

@@ -2,6 +2,13 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## Interface and discovery · 24 December 2026
+
+- [x] Use Astryx components in the dashboard. Add workspace search, form filters, desktop and mobile previews, and reduced motion.
+- [x] Check responsive layouts, keyboard navigation, simulated mailbox activation and the project demo. Verify the production build loads the dashboard and Studio separately.
+- [x] Publish sourced plan comparisons, an HTML migration guide and a social preview. Run the sharing and metadata checks.
+- [ ] Apply the [prepared repository settings](docs/discovery.md) with an owner session. Measure visits, clones and first successful submissions after publication.
+
 ## Verified increments · 23 December 2026
 
 - [x] Add Cloudflare’s deploy button, explain secret prompts and test the deployment URL, deployment scripts and resource mapping.
@@ -9,7 +16,7 @@ Follow in order. Mark work complete only after recording the test and result in 
 - [x] Publish repository guides, example HTML, screenshots and a static project page with search metadata and a local demo. Check five viewport widths.
 - [x] Check the published README, Cloudflare repository handoff, and local installation from tracked files. Verify invalid keys and incomplete migrations block readiness.
 - [x] Generate and test canonical, sitemap, robots and social metadata for a chosen public site origin.
-- [ ] Publish the project site on the approved domain. Set the GitHub About description, website, topics and social image. Confirm the public site can be indexed.
+- [ ] Publish the project site on the approved domain. Confirm the public site can be indexed.
 - [ ] Verify new-account creation through Cloudflare’s button and delivery to approved real mailboxes. Confirm DNS and provider access first.
 - [x] E00 · Build and exercise the Worker, static app, D1, scheduled handler, queue and guarded setup. Deploy to dedicated Free test resources with Wrangler.
 - [x] E01 · Local two-browser session revocation and single-use password recovery. Verify old password denial.

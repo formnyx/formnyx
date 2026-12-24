@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { api, date, message, type Project } from "./client";
-import { CopyRow } from "./studio";
+import { CopyRow } from "./components";
 type Device = {
   id: string;
   label: string;
