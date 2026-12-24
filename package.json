@@ -13,7 +13,7 @@
     "test": "node --test tests/*.test.mjs",
     "check": "npm run check:docs && npm test && npm run build && wrangler deploy --dry-run",
     "verify": "npm run check && python -m unittest discover -s tests -v && npm run test:site && npm run test:browser",
-    "deploy": "npm run db:migrate && wrangler deploy",
+    "deploy": "node scripts/deploy.mjs",
     "db:migrate": "wrangler d1 migrations apply DB --remote",
     "check:docs": "node scripts/check-docs.mjs"
   },
@@ -66,12 +66,6 @@
   "private": true,
   "cloudflare": {
     "bindings": {
-      "BOOTSTRAP_SECRET": {
-        "description": "Create a unique 32-byte base64url key with the [setup guide](https://github.com/formnyx/formnyx/blob/main/docs/deploy.md). Save it privately for the first owner sign-in."
-      },
-      "APP_MASTER_KEY": {
-        "description": "Use a second, different 32-byte base64url key. Keep a protected backup. This key protects sessions and email credentials."
-      },
       "DB": {
         "description": "Use a new D1 database for this installation. The deploy command applies migrations."
       },

@@ -22,17 +22,21 @@ assert.ok(
     wrangler.d1_databases[0].database_id !== "replace-me",
   "Set a real generated binding in your copy",
 );
-assert.ok(pkg.scripts.deploy.includes("npm run db:migrate && wrangler deploy"));
+assert.equal(pkg.scripts.deploy, "node scripts/deploy.mjs");
 assert.equal(
   pkg.scripts["db:migrate"],
   "wrangler d1 migrations apply DB --remote",
 );
-for (const name of ["APP_MASTER_KEY", "BOOTSTRAP_SECRET"]) {
-  assert.match(
-    read(".dev.vars.example"),
-    new RegExp("^" + name + "=\\s*$", "m"),
-  );
-  assert.ok(pkg.cloudflare.bindings[name].description);
+// Deploy to Cloudflare treats example environment files as required inputs.
+for (const file of [".dev.vars.example", ".env.example"])
+  assert.ok(!existsSync(file), file + " would introduce deployment prompts");
+for (const name of [
+  "APP_MASTER_KEY",
+  "BOOTSTRAP_SECRET",
+  "FORMNYX_SETUP_KEY",
+]) {
+  assert.equal(pkg.cloudflare.bindings[name], undefined);
+  assert.equal(wrangler.vars?.[name], undefined);
 }
 for (const folder of [".", "docs", "verification"]) {
   for (const name of readdirSync(folder).filter((x) => x.endsWith(".md"))) {
@@ -77,5 +81,5 @@ for (const path of ["README.md", "docs/compare.md", "site/index.html"]) {
 }
 assert.match(read("index.html"), /noindex/);
 console.log(
-  "Deploy links, binding prompts, queue mapping, local docs and project metadata verified.",
+  "Deploy links, automatic key setup, queue mapping, local docs and project metadata verified.",
 );

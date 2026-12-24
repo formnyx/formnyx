@@ -1,5 +1,16 @@
 # Verification record
 
+## 24 December 2026 · Cloudflare setup
+
+| Environment | Exercise | Result |
+|---|---|---|
+| Clean source archive on Windows, Node 24 | Installed the lockfile with no local keys. Ran 19 Node tests, TypeScript, the production build and Wrangler dry run. Ran a second Wrangler dry run using automatically generated secrets and simulated empty bindings. The output contained neither key and the temporary file was removed. | PASS |
+| Deployment tests | Exercised the initial lock against SQLite with all ten migrations. Covered competing builds, an upload failure, a later retry, denied access, partial bindings and a claimed installation missing its original key. | PASS |
+| Local Worker and Edge | Ran `npm run verify` with five Python tests and both browser suites. The status response excluded the code. Repeated visits kept the code stable. Invalid, expired and superseded codes failed. The browser used a code read from local D1, signed in and verified deletion. Tested setup at five widths from 320 to 1366 pixels. | PASS |
+| Existing Cloudflare Free sandbox | Applied migration 0010 and published with the new command. Verified the original secret names remained, the owner was still set and the setup table was empty. Signed in with the existing synthetic account, checked mobile navigation, opened Studio and signed out. | PASS |
+
+The live test covered an existing installation. The first-deploy tests used local D1 and a dry run. New-account provisioning via the Cloudflare button is still an open release check.
+
 ## 24 December 2026 · Interface and discovery
 
 | Environment | Exercise | Result |

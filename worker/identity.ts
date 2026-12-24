@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { z } from "zod";
 import {
@@ -21,6 +21,7 @@ declare global {
   interface Env {
     BOOTSTRAP_SECRET: string;
     APP_MASTER_KEY: string;
+    FORMNYX_SETUP_KEY?: string;
     STAGING?: string;
   }
 }
@@ -28,6 +29,54 @@ const valid = (s: string) =>
   typeof s === "string" && /^[A-Za-z0-9_-]{43}$/.test(s);
 const equal = (a: string, b: string) =>
   valid(a) && valid(b) && timingSafeEqual(utf8.encode(a), utf8.encode(b));
+const setupKey = (env: Env) =>
+  env.FORMNYX_SETUP_KEY ?? env.BOOTSTRAP_SECRET ?? "";
+
+// Only the D1 operator can read this short-lived code. Sign it so replacing a
+// row in the database cannot choose an arbitrary owner proof.
+function ownerCode(c: C, expiresAt: number) {
+  return createHmac("sha256", c.env.FORMNYX_SETUP_KEY!)
+    .update(JSON.stringify(["formnyx/owner/v1", c.get("instance"), expiresAt]))
+    .digest("hex")
+    .slice(0, 24)
+    .toUpperCase();
+}
+async function expiry(c: C) {
+  const row = await sql(
+    c,
+    "SELECT expires_at FROM formnyx_setup WHERE id=1",
+  ).first<{ expires_at: number }>();
+  return row?.expires_at ?? 0;
+}
+async function issueOwnerCode(c: C) {
+  const now = Date.now();
+  if ((await expiry(c)) > now) return;
+  const until = now + 15 * 60 * 1000;
+  await sql(
+    c,
+    `INSERT INTO formnyx_setup(id,code,expires_at)
+    SELECT 1,?,? FROM installation WHERE id=1 AND owner IS NULL AND maintenance=0
+    ON CONFLICT(id) DO UPDATE SET code=excluded.code, expires_at=excluded.expires_at
+    WHERE formnyx_setup.expires_at<=?`,
+    ownerCode(c, until),
+    until,
+    now,
+  ).run();
+}
+async function validOwnerProof(c: C, proof: string) {
+  if (!c.env.FORMNYX_SETUP_KEY)
+    return equal(proof, c.env.BOOTSTRAP_SECRET || "");
+  const code = proof.trim();
+  if (!/^[a-fA-F0-9]{24}$/.test(code)) return false;
+  const until = await expiry(c);
+  return (
+    until > Date.now() &&
+    timingSafeEqual(
+      utf8.encode(code.toUpperCase()),
+      utf8.encode(ownerCode(c, until)),
+    )
+  );
+}
 const login = z
   .object({
     email: z.email().max(254),
@@ -106,15 +155,13 @@ export async function checkInstallation(c: C) {
     )
       throw new Problem(503, "INSTALLATION_MISMATCH");
   } else if (
-    !valid(c.env.BOOTSTRAP_SECRET || "") ||
-    equal(c.env.BOOTSTRAP_SECRET || "", c.env.APP_MASTER_KEY)
+    !valid(setupKey(c.env)) ||
+    equal(setupKey(c.env), c.env.APP_MASTER_KEY)
   )
     throw new Problem(503, "SETUP_REQUIRED");
   // Verify the current schema before the first claim and during readiness probes.
   if (!row.owner || c.req.path === "/healthz")
-    await c.env.DB.prepare(
-      "SELECT destination FROM email_confirmations LIMIT 0",
-    ).run();
+    await c.env.DB.prepare("SELECT code FROM formnyx_setup LIMIT 0").run();
   return row;
 }
 export const api = new Hono<Runtime>();
@@ -133,13 +180,23 @@ api.use("*", async (c, next) => {
   }
   await next();
 });
-api.get("/setup/status", (c) =>
-  c.json({ claimed: !!c.get("owner"), staging: c.env.STAGING === "true" }),
-);
+api.get("/setup/status", async (c) => {
+  const claimed = !!c.get("owner");
+  const ownerCode = !claimed && !!c.env.FORMNYX_SETUP_KEY;
+  if (ownerCode) await issueOwnerCode(c);
+  c.header("Cache-Control", "no-store");
+  return c.json({ claimed, staging: c.env.STAGING === "true", ownerCode });
+});
 api.post("/setup/claim", async (c) => {
   const data = login.parse(await body(c));
-  if (c.get("owner") || !equal(data.proof || "", c.env.BOOTSTRAP_SECRET || ""))
-    throw new Problem(403, "INVALID_PROOF");
+  if (c.get("owner") || !(await validOwnerProof(c, data.proof || "")))
+    throw new Problem(
+      403,
+      "INVALID_PROOF",
+      c.env.FORMNYX_SETUP_KEY
+        ? "Incorrect or expired owner code. Refresh this page and copy the latest code from Cloudflare D1."
+        : "Check your bootstrap secret and try again.",
+    );
   const now = Date.now();
   const reserved = await sql(
     c,

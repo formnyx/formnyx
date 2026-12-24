@@ -2,6 +2,13 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## Cloudflare setup · 24 December 2026
+
+- [x] Remove the required key fields, generate independent Worker secrets on first deploy and keep them stable across updates.
+- [x] Guide the owner through one-time verification in D1 Studio. Test expiration, claim, removal and mobile layout locally.
+- [x] Check a build without local keys. Upgrade the existing Free sandbox through the deploy script and verify sign-in with its original owner.
+- [ ] Complete a fresh account deployment from the button through owner sign-in. See G00 below.
+
 ## Interface and discovery · 24 December 2026
 
 - [x] Use Astryx components in the dashboard. Add workspace search, form filters, desktop and mobile previews, and reduced motion.
@@ -11,7 +18,7 @@ Follow in order. Mark work complete only after recording the test and result in 
 
 ## Verified increments · 23 December 2026
 
-- [x] Add Cloudflare’s deploy button, explain secret prompts and test the deployment URL, deployment scripts and resource mapping.
+- [x] Add Cloudflare’s deploy button, document setup and test the deployment URL, deployment scripts and resource mapping.
 - [x] Add project-owner setup for Amazon SES, Cloudflare Email and Resend. Exercise signing, provider responses, encrypted settings, code verification, delivery and disconnect with simulated providers.
 - [x] Publish repository guides, example HTML, screenshots and a static project page with search metadata and a local demo. Check five viewport widths.
 - [x] Check the published README, Cloudflare repository handoff, and local installation from tracked files. Verify invalid keys and incomplete migrations block readiness.
@@ -42,7 +49,7 @@ Follow in order. Mark work complete only after recording the test and result in 
 ## R0 · Feasibility
 
 - [x] E00 · Build one Hono Worker with React/Vite, D1, queue, scheduled handler, rate limits and guarded setup. Check migrations, builds, static routing and local requests.
-- [ ] G00 · Test clean GitHub Deploy button installation on Free, then separately authorized Paid. Check secret prompts, missing secrets, generated resource identities, collision handling, isolated previews and rollback.
+- [ ] G00 · Test clean GitHub Deploy button installation on Free, then separately authorized Paid. Check automatic keys, missing secrets, generated resource identities, collision handling, isolated previews and rollback.
 - [ ] E01 / G01 · Measure supported password login on both plans. Prove Access alternative if needed. Verify identity, invitation, fresh authentication, recovery and session revocation on two devices.
 - [ ] E02 / G02–G04 · Prove guarded tenant access, concurrent retries, atomic submission and outbox, fenced delivery and recovery under injected failures.
 - [ ] E03 / G06 · Upgrade a disposable installation while accepting writes. Roll back code and rehearse isolated restoration.

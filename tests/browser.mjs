@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, readdirSync, mkdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -57,9 +58,25 @@ try {
   page.on("response", (r) => {
     if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
   });
-  const proof = readFileSync(".dev.vars", "utf8").match(
-    /^BOOTSTRAP_SECRET=(.+)$/m,
-  )[1];
+  function privateSetupCode() {
+    for (const name of readdirSync(dir, { recursive: true })) {
+      if (!name.endsWith(".sqlite")) continue;
+      const db = new DatabaseSync(resolve(dir, name), { readOnly: true });
+      try {
+        if (
+          db
+            .prepare(
+              "SELECT name FROM sqlite_master WHERE name='formnyx_setup'",
+            )
+            .get()
+        )
+          return db.prepare("SELECT code FROM formnyx_setup").get()?.code;
+      } finally {
+        db.close();
+      }
+    }
+    throw Error("Missing local D1 setup table");
+  }
   const password = randomBytes(24).toString("hex");
   const email = "owner@example.org";
   const click = async (name) =>
@@ -101,16 +118,19 @@ try {
     "Status",
     await (await fetch(base + "/api/v1/setup/status")).text(),
   );
-  await page.getByLabel("Bootstrap secret").waitFor();
+  await page.getByLabel("Owner code").waitFor();
   await capture("setup", true);
-  await page.getByLabel("Bootstrap secret").fill(proof);
+  const proof = privateSetupCode();
+  assert.ok(proof && !(await page.content()).includes(proof));
+  await page.getByLabel("Owner code").fill(proof);
   await page.getByLabel("Your name").fill("Test Owner");
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password").fill(password);
   await click("Create workspace");
   await page.getByText("No forms yet").waitFor();
   await readiness(true);
-  console.log("Claim and login passed");
+  assert.equal(privateSetupCode(), undefined);
+  console.log("One-time owner code, claim, cleanup and login passed");
   await capture("dashboard", true);
   await click("New project");
   await page.getByLabel("Project name").waitFor();
@@ -574,7 +594,7 @@ try {
   ).json();
   assert.equal(metadata.exportId, permit.exportId);
   assert.equal(metadata.counts.user, 2);
-  assert.equal(metadata.schemaVersion, 9);
+  assert.equal(metadata.schemaVersion, 10);
   assert.equal(
     (await fetch(kitUrl + "page/email_confirmations", { headers: kitHeaders }))
       .status,

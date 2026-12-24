@@ -7,7 +7,7 @@ import { Brand } from "./components";
 const Dashboard = lazy(() => import("./dashboard"));
 const invite = location.pathname === "/invite" ? location.hash.slice(1) : "";
 if (invite) history.replaceState(null, "", "/invite");
-function SignIn({ claim }: { claim: boolean }) {
+function SignIn({ claim, automatic }: { claim: boolean; automatic: boolean }) {
   const [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [recover, reset] = useState(
@@ -95,25 +95,50 @@ function SignIn({ claim }: { claim: boolean }) {
                   ? "Reset your password"
                   : "Welcome back"}
           </h2>
-          <p>
-            {claim
-              ? "Claim this installation with your bootstrap secret and create the owner account."
-              : recover
-                ? "Enter your saved code and a new password. This consumes the code, ends all sessions and revokes your backup devices."
-                : "Sign in to access your forms and responses."}
-          </p>
+          {automatic ? (
+            <div className="setup-guide">
+              <strong>Verify you own this deployment</strong>
+              <p>
+                Open{" "}
+                <a
+                  href="https://dash.cloudflare.com/?to=/:account/workers/d1/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Cloudflare D1 ↗
+                </a>{" "}
+                and choose this Worker’s database. In <b>Studio</b>, select{" "}
+                <code>formnyx_setup</code> and copy the <code>code</code> value.
+              </p>
+              <small>Valid for 15 minutes. Refresh here if it expires.</small>
+            </div>
+          ) : (
+            <p>
+              {claim
+                ? "Claim this installation with your bootstrap secret and create the owner account."
+                : recover
+                  ? "Enter your saved code and a new password. This consumes the code, ends all sessions and revokes your backup devices."
+                  : "Sign in to access your forms and responses."}
+            </p>
+          )}
           {(claim || recover) && (
             <label>
-              {recover ? "Recovery code" : "Bootstrap secret"}
+              {recover
+                ? "Recovery code"
+                : automatic
+                  ? "Owner code"
+                  : "Bootstrap secret"}
               <input
                 type="password"
                 name="proof"
                 required
-                autoComplete="off"
+                autoComplete={automatic ? "one-time-code" : "off"}
                 placeholder={
-                  recover
-                    ? "From your offline copy"
-                    : "From your deployment settings"
+                  automatic
+                    ? "Paste the code from Cloudflare"
+                    : recover
+                      ? "From your offline copy"
+                      : "From your deployment settings"
                 }
               />
             </label>
@@ -195,11 +220,13 @@ function App() {
     [problem, fail] = useState("");
   useEffect(() => {
     (async () => {
-      const status = await api<{ claimed: boolean; staging: boolean }>(
-        "/setup/status",
-      );
+      const status = await api<{
+        claimed: boolean;
+        staging: boolean;
+        ownerCode?: boolean;
+      }>("/setup/status");
       if (status.staging) document.body.classList.add("sandbox");
-      if (!status.claimed) return set("claim");
+      if (!status.claimed) return set(status.ownerCode ? "auto" : "claim");
       if (invite) return set("login");
       const res = await fetch("/api/v1/me");
       if (res.status === 401) return set("login");
@@ -244,7 +271,10 @@ function App() {
       Loading workspace…
     </div>
   ) : (
-    <SignIn claim={mode === "claim"} />
+    <SignIn
+      claim={mode === "claim" || mode === "auto"}
+      automatic={mode === "auto"}
+    />
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

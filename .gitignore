@@ -3,9 +3,7 @@ dist/
 site-dist/
 .wrangler/
 .dev.vars*
-!.dev.vars.example
 .env*
-!.env.example
 *.log
 *.tsbuildinfo
 test-results/

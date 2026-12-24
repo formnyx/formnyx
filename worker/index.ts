@@ -122,6 +122,7 @@ export default {
       env.DB.prepare(
         `UPDATE installation SET last_cron=? WHERE maintenance=0`,
       ).bind(now),
+      env.DB.prepare("DELETE FROM formnyx_setup WHERE expires_at<=?").bind(now),
       env.DB.prepare(
         `DELETE FROM dedupe WHERE rowid IN (SELECT rowid FROM dedupe WHERE expires<=? ORDER BY expires LIMIT 25) AND ${ready}`,
       ).bind(now),

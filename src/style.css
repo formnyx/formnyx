@@ -316,6 +316,31 @@ header,
   width: min(410px, 100%);
   gap: 21px;
 }
+.signin form:has(.setup-guide) {
+  gap: 16px;
+}
+.setup-guide {
+  background: #f2f7ff;
+  border: 1px solid #cedffc;
+  border-radius: 10px;
+  padding: 14px 16px;
+  line-height: 1.5;
+  color: #233e66;
+  font-size: 14px;
+}
+.setup-guide p {
+  margin: 5px 0;
+  color: inherit;
+}
+.setup-guide a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.setup-guide code {
+  font-size: 13px;
+  font-weight: 600;
+}
 .signin h2 {
   font-size: 34px;
   margin-bottom: -10px;

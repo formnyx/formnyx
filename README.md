@@ -6,6 +6,8 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
 
+**No keys to generate.** Confirm the Cloudflare resources, then open your deployed site. It shows you where to copy a one-time owner code from your Cloudflare dashboard.
+
 [Setup guide](docs/deploy.md) · [Try locally](#run-locally) · [Compare alternatives](docs/compare.md) · [Connect email](docs/email.md) · [Roadmap](todo.md)
 
 > **Preview release** · Start with synthetic data. Review [tested behavior](verification/evidence.md) and [open release checks](todo.md) before using real customer information.

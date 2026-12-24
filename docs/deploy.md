@@ -2,46 +2,40 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
 
-Use a GitHub account and a Cloudflare account that can create Workers, a D1 database, a Queue and a scheduled trigger. The button opens Cloudflare’s [guided deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/). It copies the public source into your own repository and prepares a build. Review the resources before confirming. This project is in preview. Use a fresh test installation and synthetic responses.
+**No terminal or keys required.** Formnyx creates the private keys on the first deploy. Afterward, a one-time code from your Cloudflare dashboard confirms who owns the workspace. Start with fictional data during preview.
 
-## 1. Prepare your keys
+## Deploy
 
-Run this once in a private local terminal with Node.js 24. Do not run it in a build job, shared terminal or logged chat.
+1. Click **Deploy to Cloudflare** above. Connect GitHub and Cloudflare if asked. [Cloudflare’s deploy flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/) creates your own copy of the repository.
+2. Choose a new Worker, D1 database and queue. Keep the suggested build and deploy commands, `npm run build` and `npm run deploy`. Confirm the deployment.
+3. Open the deployed site at the HTTPS address you plan to keep. The first visit creates a private owner code. Leave that tab open.
 
-```sh
-node -e "const {randomBytes}=require('node:crypto'); for (const k of ['BOOTSTRAP_SECRET','APP_MASTER_KEY']) console.log(k+'='+randomBytes(32).toString('base64url'))"
-```
+## Create your workspace
 
-Store the results separately in a password manager. Each secret must be a different 43-character base64url value. Never commit either key or reuse the local development file.
+1. Follow the **Cloudflare D1** link on the setup screen. In the same Cloudflare account, open the database you selected during deploy. If you have several, check your Worker’s **Bindings → DB**.
+2. Select **Studio**, then **formnyx_setup**. Copy the value under **code**. No SQL is needed.
+3. Paste it into **Owner code** on your own deployment. Add your name, email and password. Click **Create workspace**. Only someone with access to your D1 database can read the code. It expires after 15 minutes and is deleted on successful setup.
 
-## 2. Review the setup screen
+Save a recovery code from **Account** and check sign-in. Publish a test form, submit a fictional response and find it in **Inbox**. Check **Safety Net** for the scheduler and queue. [Email alerts](email.md) are optional.
 
-1. Click **Deploy to Cloudflare**, choose your accounts and create a new repository and Worker. Do not use the name of a deployed application.
-2. Choose a **new** D1 database for `DB`. Keep `JOBS` and the queue consumer attached to the same **new** Queue. Confirm the rate-limit namespaces are unique for the installation. Leave version previews disabled.
-3. Enter the two private values as Worker secrets. The template uses `.dev.vars.example` for the secret prompts. If prompts are absent, add them to the Worker under **Settings → Variables and Secrets** as encrypted secrets before claiming. Do not put them in plaintext build variables.
-4. Check the root directory is the repository root. Choose `npm run build` for build and `npm run deploy` for deploy. The deploy script applies remote D1 migrations to binding `DB` before publishing the Worker. The project pins Node 24.
-5. Inspect the generated configuration for the actual D1 ID and queue names. If a binding is missing or names another installation, stop and correct the mapping before applying migrations. Select a stable HTTPS origin before the first claim.
+## Updates and key storage
 
-## 3. Claim and check
+The deploy script applies D1 migrations and checks the Worker for existing secrets. On a fresh install it sends two independent keys directly to [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/) during upload. They stay out of Git and the browser. Updates preserve the existing secrets and sign-in. Older unclaimed deployments with a manual bootstrap secret still accept that secret.
 
-Visit `/healthz` on your deployed origin. Expect `{"ready":true}`. Open `/setup` there and enter your bootstrap secret, name, email and password. Create a recovery code under **Account**. Sign out and sign back in before removing the bootstrap binding. Keep the master key stable.
+Keep the same Worker, origin, D1 binding and queue across updates. Protect the connected branch and keep previews isolated. Cloudflare does not display the generated master key later. Deleting the Worker or replacing that key can make encrypted settings inaccessible. An account recovery code cannot restore a lost master key. If your organization requires offline key escrow, provision your own separate `APP_MASTER_KEY` and `BOOTSTRAP_SECRET` as Worker secrets before deploying manually, and store protected copies. Each must be 32 random bytes encoded as unpadded base64url.
 
-Publish a sample contact form. Submit fictional data and confirm the response appears in **Inbox**. Check **Safety Net** for the scheduler and queue, then [configure email](email.md) if desired. No external email credentials are needed for core collection.
+## Troubleshooting
 
-## Updating safely
-
-A connected build can deploy future changes. Review your own build triggers and protect the deployment branch. Keep previews isolated. Confirm the origin, master key, database, queue and migration order on every update. Review [operations](../OPERATIONS.md) before rollback. A code rollback doesn’t reverse a migration.
-
-## Common problems
-
-| Symptom | Check |
+| Symptom | What to do |
 |---|---|
-| Setup unavailable | Confirm both distinct secrets are installed on the runtime and migrations ran on the correct D1 database. |
-| Health returns `503` | Verify all migrations applied, the installation is outside maintenance, and the original master key and origin match. Before claiming, check both key formats and make sure the keys differ. |
-| Login works on one host only | Use the HTTPS origin used for the owner claim. |
-| No automatic jobs | Check the queue producer and consumer names, scheduled trigger and recent Worker logs. |
-| Alert is pending | Wait for the scheduled sweep and verify the project destination remains active. |
-| No deployment prompts | Check repository access and use the root Wrangler template. Keep the setup guide open while reviewing the generated configuration. |
+| Cloudflare still requests two secrets | Close the old setup tab and reopen the button from the current Formnyx README. Check that you selected the latest template, especially if you copied an earlier version. |
+| No code in Studio | Open your deployed site first, then refresh Studio and check the Worker’s DB binding. A completed setup removes the code. |
+| Incorrect or expired code | Refresh the setup page, then refresh Studio. Copy the current code from the same database. |
+| Initial upload failed | Review the build error and check that the build token can manage this Worker and D1. A failed first upload holds an initialization lock for up to 15 minutes. Retry after it expires. |
+| Health returns `503` | Check `/healthz`, the migration log, maintenance status, original Worker secrets and origin. A claimed installation will refuse a new master key. |
+| No automatic jobs | Confirm the queue producer and consumer use the same queue. Check the scheduled trigger and recent Worker logs. |
+
+See [operations](../OPERATIONS.md) before rollback. Reverting code does not reverse data migrations.
 
 ## Public project site
 
