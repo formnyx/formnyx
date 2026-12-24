@@ -1,5 +1,18 @@
 # Verification record
 
+## 24 December 2026 · External submissions and invitations
+
+| Test | Observed result |
+|---|---|
+| External browser, previous Free sandbox deployment | Reproduced the reported failure. A multipart POST from another site produced “Failed to fetch” but one synthetic entry persisted. |
+| Same request after the Worker update | Edge received a single HTTP 201 response without a redirect. The JSON receipt ID matched exactly one inbox record. The temporary form was archived. |
+| Restricted origin on the Free sandbox | The permitted origin received a 204 preflight with its own origin and a readable 201 receipt. A disallowed origin received 403 without an allow-origin header. Only the permitted submission persisted. |
+| Local browser | Checked JavaScript multipart, URL-encoded and JSON responses, idempotent replay, invalid input, JavaScript-free HTML submission and a dropped receipt retry. |
+| Local owner and separate guest session | Tested the Members controls, revoked link, replacement link in the same tab, new viewer signup, reuse denial, denied export, existing-session acceptance as operator, selected project and immediate access removal. |
+| Live Free sandbox | Created a temporary viewer invitation, confirmed a separate session could preview the intended project and role, revoked it and confirmed the same preview returned 403. No invitation was sent. Signed in with the original test owner and checked the project page, navigation, Alerts, mobile Studio and logout. |
+
+These checks used synthetic records. The checks did not change a customer deployment, provision a new GitHub copy, exercise the authenticated Cloudflare setup screen or deliver external email. See [remaining checks](../todo.md).
+
 ## 24 December 2026 · First sign-in
 
 | Environment | Exercise | Result |

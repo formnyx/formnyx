@@ -193,7 +193,14 @@ publicApp.post("/f/:id", async (c) => {
     throw new Problem(400, "INVALID_IDEMPOTENCY_KEY");
   const digest = key ? await hash(key) : null;
   const success = (id: string, replay: boolean) => {
-    if (!html || c.req.header("accept")?.includes("application/json"))
+    // Redirecting fetch(FormData) hides the receipt behind a second
+    // cross-origin request for the thank-you page.
+    const mode = c.req.header("sec-fetch-mode");
+    const accept = c.req.header("accept") || "";
+    const navigation = mode
+      ? mode === "navigate"
+      : accept.includes("text/html");
+    if (!html || !navigation || accept.includes("application/json"))
       return c.json(
         { id, status: "accepted", requestId: uuid() },
         replay ? 200 : 201,

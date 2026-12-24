@@ -78,11 +78,12 @@ api.post("/projects/:p/members", async (c) => {
     .enum(["operator", "manager", "viewer"])
     .parse((await body(c)).role);
   const token = randomId() + randomId();
+  const digest = await hash(token);
   changed(
     await sql(
       c,
       `INSERT INTO invites(digest,project,role,issuer,expires,used_by) SELECT ?,id,?,?,?,NULL FROM projects WHERE id=? AND ${allowed("projects.id", roles)}`,
-      await hash(token),
+      digest,
       role,
       who(c),
       Date.now() + 86400000,
@@ -90,7 +91,14 @@ api.post("/projects/:p/members", async (c) => {
       who(c),
     ).run(),
   );
-  return c.json({ link: new URL("/invite#" + token, c.req.url).href }, 201);
+  return c.json(
+    {
+      id: digest.slice(0, 24),
+      role,
+      link: new URL("/invite#" + token, c.req.url).href,
+    },
+    201,
+  );
 });
 api.get("/projects/:p/invitations", (c) =>
   items(

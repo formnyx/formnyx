@@ -5,6 +5,16 @@ import { ArrowRight, FileText, CircleCheck, ShieldCheck } from "lucide-react";
 import { api, message, logout, type Me } from "./client";
 import { Brand } from "./components";
 const Dashboard = lazy(() => import("./dashboard"));
+// Opening a second private link in the same tab can change only its fragment.
+// Start a fresh verification instead of keeping the previous result on screen.
+window.addEventListener("hashchange", () => {
+  if (
+    (location.pathname === "/invite" && location.hash) ||
+    (location.pathname === "/setup" && location.hash.startsWith("#verify="))
+  ) {
+    location.reload();
+  }
+});
 const invite = location.pathname === "/invite" ? location.hash.slice(1) : "";
 if (invite) history.replaceState(null, "", "/invite");
 const fromSetupLink =
@@ -66,8 +76,8 @@ function VerifyOwner({ studio }: { studio?: string }) {
       </div>
       <h2>Connect your workspace</h2>
       <p>
-        Open your private Cloudflare link to verify ownership. You only need to
-        do this once.
+        This is a new installation. Verify you manage this Worker before
+        creating the first account. No email will be sent.
       </p>
       <a
         className="studio-link"
@@ -88,13 +98,13 @@ function VerifyOwner({ studio }: { studio?: string }) {
           Select <code>formnyx_setup</code> in the table list.
         </li>
         <li>
-          Open the private <code>setup_link</code> in your browser. You can also
-          paste it below.
+          Copy the value under <code>setup_link</code>. Paste it below or open
+          it in a new tab.
         </li>
       </ol>
       <small>
-        Keep this link private. It expires in 15 minutes. Refresh this page and
-        Studio to replace an expired link.
+        The link is private and lasts 15 minutes. Refresh both tabs if it
+        expires.
       </small>
       {busy ? (
         <p role="status">Verifying your link…</p>
@@ -127,7 +137,8 @@ function VerifyOwner({ studio }: { studio?: string }) {
       )}
       {studio && (
         <small>
-          Can’t open Studio? Find your Worker’s database in{" "}
+          Can’t open Studio? Check your Worker’s Bindings → DB, then open the
+          matching database in{" "}
           <a href={databases} target="_blank" rel="noreferrer">
             Cloudflare D1
           </a>
@@ -137,16 +148,31 @@ function VerifyOwner({ studio }: { studio?: string }) {
     </form>
   );
 }
-function SignIn({ mode, studio }: { mode: string; studio?: string }) {
+type InviteInfo = {
+  project: string;
+  role: string;
+  expires: number;
+  signedIn?: string;
+};
+function SignIn({
+  mode,
+  studio,
+  info,
+}: {
+  mode: string;
+  studio?: string;
+  info?: InviteInfo;
+}) {
   const automatic = mode === "auto";
   const claim = mode === "claim" || automatic;
   const invitation = !claim && !!invite;
+  const [current, setCurrent] = useState(info?.signedIn);
   const [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [recover, reset] = useState(
       !claim && !invite && location.pathname === "/recover",
     ),
-    [join, register] = useState(invitation);
+    [join, register] = useState(invitation && !current);
   return (
     <main className="welcome">
       <section className="art">
@@ -197,13 +223,22 @@ function SignIn({ mode, studio }: { mode: string; studio?: string }) {
                 else if (claim) await api("/setup/claim", "POST", data);
                 else if (join)
                   await api("/auth/join", "POST", { ...data, proof: invite });
-                if (!claim)
+                if (!claim && !current)
                   await api("/auth/login", "POST", {
                     email: data.email,
                     password: data.password,
                   });
-                if (invitation)
-                  await api("/invitations/accept", "POST", { token: invite });
+                if (invitation) {
+                  const accepted = await api<{ project: string }>(
+                    "/invitations/accept",
+                    "POST",
+                    { token: invite },
+                  );
+                  location.replace(
+                    "/app?project=" + encodeURIComponent(accepted.project),
+                  );
+                  return;
+                }
                 location.replace("/app");
               } catch (ex) {
                 fail(message(ex));
@@ -225,13 +260,28 @@ function SignIn({ mode, studio }: { mode: string; studio?: string }) {
             <h2>
               {claim
                 ? "Create your workspace"
-                : join
+                : invitation
                   ? "Join your team"
                   : recover
                     ? "Reset your password"
                     : "Welcome back"}
             </h2>
-            {automatic ? (
+            {info ? (
+              <div className="invite-info">
+                <p>
+                  You’re invited to <b>{info.project}</b> as a{" "}
+                  <b>{info.role}</b>.
+                </p>
+                <small>Expires {new Date(info.expires).toLocaleString()}</small>
+                <p>
+                  {current
+                    ? "Signed in as " + current
+                    : join
+                      ? "Create an account for this Formnyx installation or sign in below."
+                      : "Sign in with your existing Formnyx account to join."}
+                </p>
+              </div>
+            ) : automatic ? (
               <div className="setup-guide">
                 <CircleCheck />
                 Cloudflare ownership verified
@@ -272,36 +322,42 @@ function SignIn({ mode, studio }: { mode: string; studio?: string }) {
                 />
               </label>
             )}
-            <label>
-              Email address
-              <input
-                type="email"
-                name="email"
-                required
-                placeholder="you@company.com"
-                autoComplete="email"
-              />
-            </label>
-            <label>
-              {claim || join || recover
-                ? "Password (at least 12 characters)"
-                : "Password"}
-              <input
-                type="password"
-                name="password"
-                minLength={12}
-                maxLength={128}
-                required
-                autoComplete={
-                  claim || join || recover ? "new-password" : "current-password"
-                }
-                placeholder={
-                  claim || join || recover
-                    ? "Create a password"
-                    : "Enter your password"
-                }
-              />
-            </label>
+            {!current && (
+              <>
+                <label>
+                  Email address
+                  <input
+                    type="email"
+                    name="email"
+                    required
+                    placeholder="you@company.com"
+                    autoComplete="email"
+                  />
+                </label>
+                <label>
+                  {claim || join || recover
+                    ? "Password (at least 12 characters)"
+                    : "Password"}
+                  <input
+                    type="password"
+                    name="password"
+                    minLength={12}
+                    maxLength={128}
+                    required
+                    autoComplete={
+                      claim || join || recover
+                        ? "new-password"
+                        : "current-password"
+                    }
+                    placeholder={
+                      claim || join || recover
+                        ? "Create a password"
+                        : "Enter your password"
+                    }
+                  />
+                </label>
+              </>
+            )}
             {error && (
               <div role="alert" className="error">
                 {error}
@@ -313,8 +369,12 @@ function SignIn({ mode, studio }: { mode: string; studio?: string }) {
                 ? "Please wait…"
                 : claim
                   ? "Create workspace"
-                  : join
-                    ? "Join workspace"
+                  : invitation
+                    ? current
+                      ? "Accept invitation"
+                      : join
+                        ? "Create account and join"
+                        : "Sign in and join"
                     : recover
                       ? "Reset and sign in"
                       : "Sign in"}
@@ -332,8 +392,19 @@ function SignIn({ mode, studio }: { mode: string; studio?: string }) {
               </button>
             )}
             {invitation && (
-              <button type="button" onClick={() => register(!join)}>
-                {join ? "I already have an account" : "Create an account"}
+              <button
+                type="button"
+                onClick={() => {
+                  fail("");
+                  if (current) setCurrent(undefined);
+                  else register(!join);
+                }}
+              >
+                {current
+                  ? "Use another account"
+                  : join
+                    ? "I already have an account"
+                    : "Create an account"}
               </button>
             )}
           </form>
@@ -346,6 +417,7 @@ function App() {
   const [mode, set] = useState("loading"),
     [studio, setStudio] = useState<string>(),
     [me, user] = useState<Me>(),
+    [info, showInvite] = useState<InviteInfo>(),
     [project, pick] = useState(
       new URLSearchParams(location.search).get("project"),
     ),
@@ -366,8 +438,20 @@ function App() {
           !status.ownerCode ? "claim" : status.verified ? "auto" : "verify",
         );
       }
-      if (invite) return set("login");
+      if (location.pathname === "/invite" && !invite)
+        throw new Error(
+          "Open the complete private invitation link you received.",
+        );
       const res = await fetch("/api/v1/me");
+      if (invite) {
+        const details = await api<InviteInfo>("/invitations/preview", "POST", {
+          token: invite,
+        });
+        if (res.ok)
+          details.signedIn = ((await res.json()) as { email: string }).email;
+        showInvite(details);
+        return set("login");
+      }
       if (res.status === 401) return set("login");
       if (!res.ok) throw new Error("Workspace unavailable");
       user((await res.json()) as Me);
@@ -376,9 +460,17 @@ function App() {
   if (problem)
     return (
       <div className="empty">
-        <h2>Workspace unavailable</h2>
+        <h2>
+          {location.pathname === "/invite"
+            ? "Invitation unavailable"
+            : "Workspace unavailable"}
+        </h2>
         <p>{problem}</p>
-        <button onClick={() => location.reload()}>Try again</button>
+        {location.pathname === "/invite" ? (
+          <a href="/app">Go to workspace</a>
+        ) : (
+          <button onClick={() => location.reload()}>Try again</button>
+        )}
       </div>
     );
   if (me) {
@@ -410,7 +502,7 @@ function App() {
       Loading workspace…
     </div>
   ) : (
-    <SignIn mode={mode} studio={studio} />
+    <SignIn mode={mode} studio={studio} info={info} />
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

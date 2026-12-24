@@ -189,10 +189,15 @@ api.use("*", async (c, next) => {
   if (
     c.req.path.includes("/auth/") ||
     c.req.path.endsWith("/setup/claim") ||
-    c.req.path.endsWith("/setup/verify")
+    c.req.path.endsWith("/setup/verify") ||
+    c.req.path.endsWith("/invitations/preview")
   ) {
     const { success } = await c.env.AUTH_RATE.limit({
-      key: row.instance + ":" + (c.req.header("cf-connecting-ip") || "local"),
+      key:
+        (c.req.path.endsWith("/invitations/preview") ? "invite-preview:" : "") +
+        row.instance +
+        ":" +
+        (c.req.header("cf-connecting-ip") || "local"),
     });
     if (!success) throw new Problem(429, "RATE_LIMITED");
   }
@@ -347,6 +352,25 @@ api.post("/auth/login", async (c) => {
 api.post("/auth/logout", async (c) =>
   (await auth(c)).api.signOut({ headers: c.req.raw.headers, asResponse: true }),
 );
+const inviteToken = z.object({
+  token: z.string().regex(/^[A-Za-z0-9_-]{44}$/),
+});
+const unavailable =
+  "This invitation has expired, was revoked or has already been used. Ask the project owner for a new link.";
+api.post("/invitations/preview", async (c) => {
+  const input = inviteToken.safeParse(await body(c));
+  if (!input.success) throw new Problem(403, "INVALID_INVITATION", unavailable);
+  const invitation = await sql(
+    c,
+    `SELECT p.name AS project, i.role, i.expires FROM invites i
+    JOIN projects p ON p.id=i.project JOIN members m ON m.project=i.project AND m.user=i.issuer AND m.role='owner'
+    WHERE i.digest=? AND i.used_by IS NULL AND i.expires>?`,
+    await hash(input.data.token),
+    Date.now(),
+  ).first();
+  if (!invitation) throw new Problem(403, "INVALID_INVITATION", unavailable);
+  return c.json(invitation);
+});
 api.post("/auth/join", async (c) => {
   const data = login.parse(await body(c));
   const d = await hash(data.proof || "");
@@ -357,7 +381,12 @@ api.post("/auth/join", async (c) => {
     d,
     Date.now(),
   ).first();
-  if (!inv) throw new Problem(403, "INVALID_INVITATION");
+  if (!inv)
+    throw new Problem(
+      403,
+      "INVALID_INVITATION",
+      "Use the email you registered with and sign in, or ask the project owner for a new link.",
+    );
   await (
     await auth(c)
   ).api.signUpEmail({
@@ -467,15 +496,13 @@ api.get("/me", async (c) => {
   });
 });
 api.post("/invitations/accept", async (c) => {
-  const { token } = z
-    .object({ token: z.string().min(32) })
-    .parse(await body(c));
+  const { token } = inviteToken.parse(await body(c));
   const digest = await hash(token),
     user = c.get("user");
   const [r] = await c.env.DB.batch([
     sql(
       c,
-      `UPDATE invites SET used_by=? WHERE digest=? AND used_by IS NULL AND expires>? AND ${ready} AND EXISTS (SELECT 1 FROM members m WHERE m.project=invites.project AND m.user=invites.issuer AND role='owner') AND NOT EXISTS(SELECT 1 FROM members WHERE project=invites.project AND user=?) AND (pending_email IS NULL OR pending_email=(SELECT email FROM user WHERE id=?))`,
+      `UPDATE invites SET used_by=? WHERE digest=? AND used_by IS NULL AND expires>? AND ${ready} AND EXISTS (SELECT 1 FROM members m WHERE m.project=invites.project AND m.user=invites.issuer AND role='owner') AND NOT EXISTS(SELECT 1 FROM members WHERE project=invites.project AND user=?) AND (pending_email IS NULL OR pending_email=(SELECT email FROM user WHERE id=?)) RETURNING project`,
       user,
       digest,
       Date.now(),
@@ -488,6 +515,14 @@ api.post("/invitations/accept", async (c) => {
       digest,
     ),
   ]);
-  if (!r.meta.changes) throw new Problem(409, "INVITATION_UNAVAILABLE");
-  return c.json({ ok: true });
+  if (!r.meta.changes)
+    throw new Problem(
+      409,
+      "INVITATION_UNAVAILABLE",
+      "Check whether you already belong to this project or ask the owner for a fresh invitation.",
+    );
+  return c.json({
+    ok: true,
+    project: (r.results[0] as { project: string }).project,
+  });
 });

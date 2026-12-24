@@ -1283,3 +1283,50 @@ dialog.drawer[open]:not(:has(.modal-body)) {
     flex-wrap: wrap;
   }
 }
+
+.invite-panel {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 22px;
+  gap: 12px;
+}
+.invite-controls {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.invite-controls label {
+  width: min(240px, 100%);
+}
+.invite-controls button {
+  min-height: 42px;
+}
+.invite-result {
+  background: #f3f7ff;
+  border: 1px solid #d5e3ff;
+  border-radius: 9px;
+  padding: 16px;
+}
+.invite-result .copy {
+  background: white;
+  margin-bottom: 8px;
+}
+.invite-result .copy button {
+  flex-shrink: 0;
+}
+.invite-panel small {
+  line-height: 1.55;
+}
+.signin .invite-info {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .invite-controls label,
+  .invite-controls button {
+    width: 100%;
+  }
+  .panel:has(.invite-panel) > .row {
+    flex-wrap: wrap;
+  }
+}

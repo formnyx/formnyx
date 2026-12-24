@@ -13,6 +13,10 @@ In **Forms**, filter the 50 most recent forms by name and status. In Studio, swi
 3. Use Test for a staff-only record without automation. Share the hosted page or copy the POST URL. Real requests to a public URL are live records.
 4. Open Inbox. Review fields, mark read, assign, comment, change status or move an item to trash. A manager can restore a response for 30 days. CSV and JSON exports cover the current page. Save each page separately.
 
+For external testers, choose POST and submit the published field keys. Browser JavaScript receives a JSON receipt for multipart, URL-encoded and JSON requests. A normal browser form submission goes to the thank-you page. Set `Accept: application/json` explicitly for clients that request HTML. Send multipart bodies with `FormData` so the browser supplies the boundary.
+
+If a browser reports a network error, check Inbox before retrying. Check **Studio → Settings → Allowed HTTPS origins** and publish changes. If you restrict origins, include the exact sending site. Keep Cloudflare Access off for public submissions.
+
 Public forms do not require accounts. Submit JSON, URL-encoded HTML or text-only multipart. For an identical retry, keep the same `Idempotency-Key` for up to seven days. A changed payload with the same key conflicts. Without a key a retry can duplicate the original. A receipt confirms persistence, not notification delivery.
 
 ```js
@@ -27,6 +31,14 @@ const receipt = await response.json()
 if (!response.ok) throw new Error(receipt.error?.message ?? 'Check the request')
 ```
 
+## Invite a teammate
+
+1. Sign in as project owner and select the project. Open **Management → Members** or choose **Members** from the mobile page menu.
+2. Pick **Viewer** for reading responses, **Operator** for processing them or **Manager** for editing forms and exporting data. Viewers can read submitted fields.
+3. Choose **Create invite link**, copy it and send it privately to one teammate. Formnyx does not send an invitation email. Anyone with the link can redeem it once within 24 hours. Only a digest is stored, so replace lost links.
+4. The recipient opens the entire link, checks the project and role and creates an account or signs in. They can use Formnyx without a Cloudflare account unless you separately restricted the whole Worker.
+5. Refresh the team list to check who joined. Revoke unused invitations under **Pending invitations**. For an accepted invite, remove the member from **Project team** to end project access.
+
 ## Verify
 
 ```sh
@@ -39,7 +51,6 @@ Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on th
 ## Using this build
 
 - Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Use a recovery code** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
-- **Members** creates private bearer invitations valid for 24 hours. Anyone who has the link can attempt to join. No address verification is implied. Managers control drafts and exports, operators process responses, and viewers see live response data. Grant viewer access only to people allowed to see every submitted field in the project.
 - In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
 - Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Search covers 30 days. Exports cover one page at a time and can contain personal data.
 - **Alerts** and **Safety Net** are optional. The [operations guide](../OPERATIONS.md) covers notification setup, the response mirror and encrypted installation snapshots. The snapshot tool pauses intake during capture. Its restore target is an isolated offline SQLite file.

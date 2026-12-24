@@ -2,6 +2,13 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## Deployment and team access · 24 December 2026
+
+- [x] Explain the private Git copy option, build token, D1, queue and preview protection. Keep public form traffic separate from team membership.
+- [x] Check multipart and URL-encoded browser submissions, JSON preflight, validation, retry receipts and a native HTML form.
+- [x] Exercise issuing invitations, replacing a revoked link in the same tab, new and signed-in recipients, project selection, permissions and removal.
+- [ ] Check the private repository option and Access policy screens during a new installation. Cloudflare owns the visibility checkbox.
+
 ## First sign-in · 24 December 2026
 
 - [x] Confirm the previous Deploy to Cloudflare template generated a Worker, private setup record and successfully claimed account on a separate installation.

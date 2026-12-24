@@ -67,10 +67,10 @@
   "cloudflare": {
     "bindings": {
       "DB": {
-        "description": "Use a new D1 database for this installation. The deploy command applies migrations."
+        "description": "For a private copy, tick Create private Git repository above. Choose a new D1 database with a unique name."
       },
       "JOBS": {
-        "description": "Use a new queue. Keep the producer and consumer on the same queue."
+        "description": "Choose a new queue. For public forms, keep Cloudflare Access off or protect previews only. Add teammates in Formnyx after setup."
       }
     }
   }

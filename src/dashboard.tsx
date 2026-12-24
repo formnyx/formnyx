@@ -84,7 +84,12 @@ function Dashboard({
     [audit, events] = useState<
       { id: number; name: string; action: string; created: number }[]
     >([]),
-    [invitation, setLink] = useState(""),
+    [invitation, setLink] = useState<{
+      id: string;
+      role: string;
+      link: string;
+    }>(),
+    [inviteRole, changeRole] = useState("viewer"),
     [totals, count] = useState<{ status: string; total: number }[]>([]),
     [health, report] = useState<{
       last_cron: number;
@@ -116,9 +121,12 @@ function Dashboard({
       if (project.role !== "viewer")
         people((await api<{ items: Member[] }>(root + "/members")).items);
       if (tab === "Members" && owner) {
-        pending(
-          (await api<{ items: typeof pendingInvites }>(root + "/invitations"))
-            .items,
+        const active = (
+          await api<{ items: typeof pendingInvites }>(root + "/invitations")
+        ).items;
+        pending(active);
+        setLink((current) =>
+          active.some((i) => i.id === current?.id) ? current : undefined,
         );
         events((await api<{ items: typeof audit }>(root + "/audit")).items);
       }
@@ -301,7 +309,9 @@ function Dashboard({
                       Forms: "Create, publish and connect your forms.",
                       Inbox: "Review responses and follow up with your team.",
                       Analytics: "Response activity over the last 30 days.",
-                      Members: "Manage access to this project.",
+                      Members: owner
+                        ? "Invite teammates to this project. They don’t need Cloudflare or GitHub access for a standard installation."
+                        : "Only project owners can invite or remove members.",
                       Alerts:
                         "Set up notifications and check delivery history.",
                       Account: "Protect access and manage your sessions.",
@@ -372,55 +382,81 @@ function Dashboard({
           {tab === "Members" && (
             <div className="panel stack">
               {owner && (
-                <form
-                  className="row"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const role = new FormData(e.currentTarget).get("role");
-                    run(async () => {
-                      setLink(
-                        (
-                          await api<{ link: string }>(
-                            root + "/members",
-                            "POST",
-                            {
-                              role,
-                            },
-                          )
-                        ).link,
-                      );
-                      refresh(tick + 1);
-                    });
-                  }}
-                >
-                  <select name="role" aria-label="Invitation role">
-                    <option value="viewer">Viewer</option>
-                    <option value="operator">Operator</option>
-                    <option value="manager">Manager</option>
-                  </select>
-                  <button className="primary" disabled={busy}>
-                    Create invitation
-                  </button>
-                </form>
-              )}
-              {invitation && (
-                <>
-                  <CopyRow
-                    label="Private invitation · expires in 24 hours"
-                    value={invitation}
-                  />
-                  <p>
-                    Share privately. Anyone with this link can accept the
-                    invitation once.
+                <section className="invite-panel stack">
+                  <h3>Invite a teammate</h3>
+                  <div className="invite-controls">
+                    <label>
+                      Project role
+                      <select
+                        aria-label="Invitation role"
+                        value={inviteRole}
+                        onChange={(e) => changeRole(e.target.value)}
+                      >
+                        <option value="viewer">Viewer</option>
+                        <option value="operator">Operator</option>
+                        <option value="manager">Manager</option>
+                      </select>
+                    </label>
+                    <button
+                      className="primary"
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          setLink(
+                            await api<{
+                              id: string;
+                              role: string;
+                              link: string;
+                            }>(root + "/members", "POST", { role: inviteRole }),
+                          );
+                          refresh(tick + 1);
+                        })
+                      }
+                    >
+                      Create invite link
+                    </button>
+                  </div>
+                  <p aria-live="polite">
+                    {inviteRole === "viewer"
+                      ? "Viewers can read live responses, including personal details."
+                      : inviteRole === "operator"
+                        ? "Operators can read and manage responses, assign work and add notes."
+                        : "Managers can edit forms, publish changes and export responses."}
                   </p>
-                </>
+                  <small>
+                    Share the link privately. Anyone with it can join once
+                    within 24 hours. No email is sent automatically.
+                  </small>
+                  {invitation && (
+                    <div className="invite-result" role="status">
+                      <CopyRow
+                        key={invitation.id}
+                        label={`Private ${invitation.role} link`}
+                        value={invitation.link}
+                      />
+                      <small>
+                        Copy now and send it to one person. If you lose the
+                        link, revoke it and create another.
+                      </small>
+                    </div>
+                  )}
+                </section>
               )}
+              <div className="row">
+                <h3 className="grow">Project team</h3>
+                <button disabled={busy} onClick={() => refresh(tick + 1)}>
+                  Refresh team
+                </button>
+              </div>
               {owner && pendingInvites.length > 0 && (
                 <>
                   <h3>Pending invitations</h3>
                   {pendingInvites.map((i) => (
                     <div className="row" key={i.id}>
-                      <b>{i.role}</b>
+                      <b>
+                        {i.role}
+                        {invitation?.id === i.id ? " · Just created" : ""}
+                      </b>
                       <small className="grow">Expires {date(i.expires)}</small>
                       <button
                         disabled={busy}
@@ -431,7 +467,7 @@ function Dashboard({
                                 root + "/invitations/" + i.id,
                                 "DELETE",
                               );
-                              setLink("");
+                              if (invitation?.id === i.id) setLink(undefined);
                               refresh(tick + 1);
                             });
                         }}
@@ -442,7 +478,6 @@ function Dashboard({
                   ))}
                 </>
               )}
-              <h3>Project team</h3>
               {members.map((m) => (
                 <div className="row" key={m.id}>
                   <Avatar name={m.name} size="sm" tooltip={false} />

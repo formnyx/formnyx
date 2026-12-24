@@ -6,6 +6,8 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
 
+**For a private copy**, check **Create private Git repository** on Cloudflare’s setup screen. Use a unique project name. Keep public form endpoints open by leaving **Protect with Cloudflare Access** off or choosing **Previews only**. [Which settings should I choose?](docs/deploy.md#cloudflare-settings)
+
 **No keys to generate.** Confirm the Cloudflare resources, then open your deployed site. Follow the private setup link in Cloudflare Studio to create your account. No code entry is required.
 
 [Setup guide](docs/deploy.md) · [Try locally](#run-locally) · [Compare alternatives](docs/compare.md) · [Connect email](docs/email.md) · [Roadmap](todo.md)

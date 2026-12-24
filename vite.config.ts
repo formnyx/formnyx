@@ -21,5 +21,7 @@ export default defineConfig({
         : true,
     }),
   ],
-  server: { host: "127.0.0.1" },
+  // Let the Worker handle OPTIONS and the form's own origin policy. Vite's
+  // default CORS middleware otherwise answers preflight before the Worker.
+  server: { host: "127.0.0.1", cors: false },
 });

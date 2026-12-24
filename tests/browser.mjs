@@ -1,3 +1,4 @@
+import { createServer as createClientSite } from "node:http";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, readdirSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -221,6 +222,59 @@ try {
   assert.equal(ids.size, 1);
   assert.equal((await send({ ...data, name: "Conflict" })).status, 409);
   console.log("20 concurrent retries and conflict passed");
+  // A separate page origin exercises the browser's actual CORS enforcement.
+  const external = await browser.newPage();
+  const site = createClientSite((req, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end('<link rel="icon" href="data:,"><title>External form</title>');
+  });
+  await new Promise((resolve) => site.listen(0, "127.0.0.1", resolve));
+  try {
+    await external.goto("http://127.0.0.1:" + site.address().port + "/");
+  } finally {
+    site.close();
+  }
+  const submitExternal = (format, payload, nonce) =>
+    external.evaluate(
+      async ({ endpoint, format, payload, nonce }) => {
+        const json = format === "json";
+        const body = json
+          ? JSON.stringify(payload)
+          : format === "multipart"
+            ? new FormData()
+            : new URLSearchParams();
+        if (!json) {
+          for (const [key, value] of Object.entries(payload))
+            body.append(key, value);
+          if (nonce) body.append("_form_nonce", nonce);
+        }
+        const res = await fetch(endpoint, {
+          method: "POST",
+          body,
+          headers: json
+            ? { "Content-Type": "application/json", "Idempotency-Key": nonce }
+            : {},
+        });
+        return {
+          status: res.status,
+          redirected: res.redirected,
+          receipt: await res.json(),
+        };
+      },
+      { endpoint, format, payload, nonce },
+    );
+  for (const format of ["multipart", "urlencoded", "json"]) {
+    const replay = await submitExternal(format, data, key);
+    assert.equal(replay.redirected, false);
+    assert.equal(replay.status, 200);
+    assert.ok(ids.has(replay.receipt.id));
+  }
+  const rejected = await submitExternal("multipart", { email: "bad" });
+  assert.equal(rejected.status, 422);
+  assert.equal(rejected.receipt.error.code, "VALIDATION_FAILED");
+  console.log(
+    "External multipart, URL-encoded, JSON preflight and validation passed",
+  );
   await click("Forms");
   await page.getByLabel("Find a form").fill("no matches");
   await click("Clear filters");
@@ -275,20 +329,38 @@ try {
     403,
   );
   console.log("Invitation revocation before account creation passed");
-  const invite = await (
-    await request("/projects/" + project + "/members", { role: "viewer" })
-  ).json();
-  const token = invite.link.split("#")[1];
+  await click("Members");
+  await page.getByText("Invite a teammate").waitFor();
+  await capture("members", true);
+  await page.getByLabel("Invitation role").selectOption("operator");
+  await page.getByText(/Operators can/).waitFor();
+  await page.getByLabel("Invitation role").selectOption("viewer");
+  await click("Create invite link");
+  const inviteField = page.getByLabel("Private viewer link", { exact: true });
+  await inviteField.waitFor();
+  const invitationUrl = await inviteField.inputValue();
+  const token = invitationUrl.split("#")[1];
+  assert.ok(token.length === 44);
   const other = await browser.newContext();
   const post = (uri, data) =>
     other.request.post(path + uri, { headers: { Origin: base }, data });
-  const member = { email: "viewer@example.org", password };
-  assert.equal(
-    (await post("/auth/join", { ...member, proof: token })).status(),
-    201,
-  );
-  assert.equal((await post("/auth/login", member)).status(), 200);
-  assert.equal((await post("/invitations/accept", { token })).status(), 200);
+  const guest = await other.newPage();
+  guest.setDefaultTimeout(15000);
+  await guest.goto(cancelled.link);
+  await guest.getByText("Invitation unavailable").waitFor();
+  await guest.goto(invitationUrl);
+  await guest.getByRole("heading", { name: "Join your team" }).waitFor();
+  assert.ok(!guest.url().includes(token));
+  await guest.getByLabel("Your name").fill("QA Viewer");
+  await guest.getByLabel("Email address").fill("viewer@example.org");
+  await guest.getByLabel("Password").fill(password);
+  await guest.getByRole("button", { name: "Create account and join" }).click();
+  await guest.waitForURL(base + "/app?project=" + project);
+  await guest.getByRole("heading", { name: "Forms", exact: true }).waitFor();
+  await click("Refresh team");
+  await page.getByText("QA Viewer", { exact: true }).first().waitFor();
+  await expect(inviteField).toHaveCount(0);
+  assert.equal((await post("/invitations/accept", { token })).status(), 409);
   const viewer = await (await other.request.get(path + "/me")).json();
   const projectPath = "/projects/" + project;
   assert.equal(
@@ -320,6 +392,33 @@ try {
     0,
   );
   console.log("Viewer export denial and immediate revocation passed");
+  const again = await (
+    await request(projectPath + "/members", { role: "operator" })
+  ).json();
+  await guest.goto(again.link);
+  await guest.getByRole("button", { name: "Accept invitation" }).click();
+  await guest.waitForURL(base + "/app?project=" + project);
+  assert.equal(
+    (await (await other.request.get(path + "/me")).json()).projects[0].role,
+    "operator",
+  );
+  await click("Refresh team");
+  await page
+    .getByText("operator", { exact: true })
+    .filter({ visible: true })
+    .first()
+    .waitFor();
+  await click("Remove");
+  await expect(
+    page.getByRole("button", { name: "Remove", exact: true }),
+  ).toHaveCount(0);
+  assert.equal(
+    (await (await other.request.get(path + "/me")).json()).projects.length,
+    0,
+  );
+  console.log(
+    "Owner UI, new member, reuse denial, signed-in acceptance and removal passed",
+  );
   const org = (await (await ctx.get(path + "/me")).json()).projects[0].org;
   const orgVault = "/organizations/" + org + "/vault";
   const headers = { Origin: base };
@@ -673,6 +772,68 @@ try {
   console.log(
     "Owner export freeze, secret exclusion, release and token retirement passed",
   );
+  const freshReceipt = await submitExternal("multipart", {
+    ...data,
+    name: "External sender",
+  });
+  assert.equal(freshReceipt.status, 201);
+  assert.equal(freshReceipt.receipt.status, "accepted");
+  assert.equal(freshReceipt.redirected, false);
+  const persisted = await (
+    await ctx.get(path + projectPath + "/submissions")
+  ).json();
+  assert.equal(
+    persisted.items.filter((r) => r.id === freshReceipt.receipt.id).length,
+    1,
+  );
+  await external.close();
+  console.log("Cross-origin receipt matched exactly one stored entry");
+  {
+    const restricted = await (
+      await request(projectPath + "/forms", {
+        ...current.live,
+        name: "Restricted test",
+        origins: ["https://allowed.example"],
+      })
+    ).json();
+    const draft = await (
+      await ctx.get(path + "/forms/" + restricted.id)
+    ).json();
+    assert.equal(
+      (
+        await ctx.post(path + "/forms/" + restricted.id + "/publish", {
+          headers: { ...headers, "If-Match": '"' + draft.rev + '"' },
+          data: {},
+        })
+      ).status(),
+      200,
+    );
+    const restrictedURL = base + "/f/" + draft.public;
+    const deny = await fetch(restrictedURL, {
+      method: "POST",
+      headers: {
+        origin: "https://blocked.example",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(data),
+    });
+    assert.equal(deny.status, 403);
+    assert.equal(deny.headers.get("access-control-allow-origin"), null);
+    const allowed = await fetch(restrictedURL, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://allowed.example",
+        "access-control-request-method": "POST",
+      },
+    });
+    assert.equal(allowed.status, 204);
+    assert.equal(
+      allowed.headers.get("access-control-allow-origin"),
+      "https://allowed.example",
+    );
+    assert.equal((await latest()).length, persisted.items.length);
+    console.log("Restricted origins and denied-write check passed");
+  }
   const second = await browser.newContext();
   const accountCall = (uri, data) =>
     second.request.post(path + uri, { headers, data });

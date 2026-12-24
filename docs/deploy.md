@@ -7,8 +7,26 @@
 ## Deploy
 
 1. Click **Deploy to Cloudflare** above. Connect GitHub and Cloudflare if asked. [Cloudflare’s deploy flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/) creates your own copy of the repository.
-2. Choose a new Worker, D1 database and queue. Keep the suggested build and deploy commands, `npm run build` and `npm run deploy`. Confirm the deployment.
+2. Select **Create private Git repository** to keep your copy private. Choose a new Worker, D1 database and queue. Keep the suggested build and deploy commands, `npm run build` and `npm run deploy`. Confirm the deployment.
 3. Open the deployed site at the HTTPS address you plan to keep. The first visit creates your private setup link.
+
+## Cloudflare settings
+
+Cloudflare hosts the [deployment screen](https://developers.cloudflare.com/workers/platform/deploy-buttons/). Check the options before deploying.
+
+| Setting | Recommended for a public form |
+|---|---|
+| Git account and repository | Choose your GitHub account. Tick **Create private Git repository**. This controls who sees your copy of the code. Your existing repositories stay unchanged. |
+| Project name | Use a unique name such as `myshop-forms`. Your copy has its own deployment branch. |
+| DB | Select **Create new**, name it `myshop-forms-db`, keep location automatic and leave read replication off. D1 stores forms and responses. |
+| JOBS | Select **Create new** and use a unique name such as `myshop-forms-jobs`. The queue handles background work. |
+| Commands and path | Keep `npm run build`, `npm run deploy` and root `/`. Leave extra variables blank for a standard install. |
+| Preview builds | Switch off if you don’t need branch previews. Otherwise keep the suggested preview command and isolate preview resources. |
+| Protect with Cloudflare Access | Leave off or choose **Previews only**. **All traffic** also protects published forms and POST endpoints, so anonymous visitors may get a login prompt. |
+| Authentication policy | Optional for protected previews. **Cloudflare account** admits account members. **Email domain** admits verified addresses across the chosen domain. Avoid shared public email domains. Session duration controls the Access sign-in period. |
+| API token | Use a dedicated build token for the intended account. Check the failing operation in the build log before expanding a token. Formnyx needs Worker deployment, D1 migrations and queue access. The standard install does not configure certificates, AI Search, artifacts or email routing rules. |
+
+[Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) gates traffic. To give someone inbox or form permissions, use [Formnyx Members](usage.md#invite-a-teammate) after setup. They do not need a separate deployment or GitHub access.
 
 ## Create your workspace
 
@@ -21,6 +39,8 @@ If an older installation still shows **Owner code**, use the **code** value in t
 Save a recovery code from **Account** and check sign-in. Publish a test form, submit a fictional response and find it in **Inbox**. Check **Safety Net** for the scheduler and queue. [Email alerts](email.md) are optional.
 
 ## Updates and key storage
+
+Cloudflare builds from the repository it created in your account. An update to the Formnyx template does not change that copy. Review updates on a branch and keep the generated Worker name, D1 ID, queue names and deployment settings. For the external submission receipt fix alone, compare [worker/public.ts](https://github.com/formnyx/formnyx/blob/main/worker/public.ts) with your version. Apply the response change and deploy from your connected branch. Check the result using a new fictional submission.
 
 The deploy script applies D1 migrations and checks the Worker for existing secrets. On a fresh install it sends two independent keys directly to [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/) during upload. They stay out of Git and the browser. Updates preserve the existing secrets and sign-in. Older unclaimed deployments with a manual bootstrap secret still accept that secret.
 

@@ -491,6 +491,15 @@ export default function Studio({
                 <>
                   <span className="badge">{form.status}</span>
                   <CopyRow label="POST endpoint" value={link(form)} />
+                  <small>
+                    Use this URL as your form action. JavaScript requests
+                    receive a JSON receipt. Check Inbox before retrying a
+                    network error.
+                  </small>
+                  <CopyRow
+                    label="JavaScript submission"
+                    value={`async function submitForm(form) { const response = await fetch("${link(form)}", { method: "POST", credentials: "omit", headers: { Accept: "application/json" }, body: new FormData(form) }); const result = await response.json(); if (!response.ok) throw new Error(result.error?.message || "Submission failed"); return result; }`}
+                  />
                   <CopyRow
                     label="HTML form tag"
                     value={`<form action="${link(form)}" method="post">`}
