@@ -94,12 +94,58 @@ test("readiness agrees with setup, migrations and the claimed origin and key", a
   env.FORMNYX_SETUP_KEY = env.APP_MASTER_KEY;
   await check(false);
   env.FORMNYX_SETUP_KEY = key();
-  const unclaimed = { claimed: false, staging: false, ownerCode: true };
+  const unclaimed = {
+    claimed: false,
+    staging: false,
+    ownerCode: true,
+    verified: false,
+  };
   assert.deepEqual(await status(), unclaimed);
   const first = code();
   assert.match(first, /^[A-F0-9]{24}$/);
   assert.deepEqual(await status(), unclaimed);
   assert.equal(code(), first);
+  const verify = (proof, host = origin) =>
+    app.request(
+      host + "/api/v1/setup/verify",
+      {
+        method: "POST",
+        headers: { origin: host, "content-type": "application/json" },
+        body: JSON.stringify({ proof }),
+      },
+      env,
+    );
+  await denied(undefined);
+  assert.equal((await verify("incorrect")).status, 403);
+  assert.equal((await verify(first, "https://alias.example.org")).status, 403);
+  const verified = await verify(first);
+  assert.equal(verified.status, 200);
+  const cookie = verified.headers.get("set-cookie");
+  for (const attribute of [
+    "__Host-formnyx-setup=",
+    "HttpOnly",
+    "Secure",
+    "SameSite=Strict",
+    "Path=/",
+  ])
+    assert.ok(cookie.includes(attribute));
+  const checkCookie = async () =>
+    (
+      await app.request(
+        origin + "/api/v1/setup/status",
+        { headers: { Cookie: cookie.split(";")[0] } },
+        env,
+      )
+    ).json();
+  assert.deepEqual(await checkCookie(), { ...unclaimed, verified: true });
+  env.FORMNYX_D1_ID = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(
+    (await status()).studio,
+    "https://dash.cloudflare.com/?to=/:account/workers/d1/databases/" +
+      env.FORMNYX_D1_ID +
+      "/studio",
+  );
+  delete env.FORMNYX_D1_ID;
   await denied(env.FORMNYX_SETUP_KEY);
   await denied(env.APP_MASTER_KEY);
   await denied("0".repeat(24));
@@ -108,6 +154,8 @@ test("readiness agrees with setup, migrations and the claimed origin and key", a
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.deepEqual(await status(), unclaimed);
   assert.notEqual(code(), first);
+  assert.deepEqual(await checkCookie(), unclaimed);
+  assert.equal((await verify(first)).status, 403);
   await denied(first);
   const { hash } = await server.ssrLoadModule("/worker/core.ts");
   const { instance } = db.prepare("SELECT instance FROM installation").get();
@@ -123,6 +171,7 @@ test("readiness agrees with setup, migrations and the claimed origin and key", a
   });
   assert.equal(code(), undefined);
   await denied(first);
+  assert.equal((await verify(first)).status, 403);
   delete env.FORMNYX_SETUP_KEY;
   await check(true);
   env.APP_MASTER_KEY = key();

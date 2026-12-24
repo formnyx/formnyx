@@ -9,7 +9,10 @@ export default defineConfig({
       // Wrangler captures test messages locally. This binding is never remote.
       config: process.env.FORMNYX_TEST_STATE
         ? {
-            vars: { FORMNYX_SETUP_KEY: randomBytes(32).toString("base64url") },
+            vars: {
+              FORMNYX_SETUP_KEY: randomBytes(32).toString("base64url"),
+              FORMNYX_D1_ID: "12345678-1234-1234-1234-123456789abc",
+            },
             send_email: [{ name: "EMAIL", remote: false }],
           }
         : undefined,

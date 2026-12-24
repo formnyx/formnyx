@@ -6,7 +6,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
 
-**No keys to generate.** Confirm the Cloudflare resources, then open your deployed site. It shows you where to copy a one-time owner code from your Cloudflare dashboard.
+**No keys to generate.** Confirm the Cloudflare resources, then open your deployed site. Follow the private setup link in Cloudflare Studio to create your account. No code entry is required.
 
 [Setup guide](docs/deploy.md) · [Try locally](#run-locally) · [Compare alternatives](docs/compare.md) · [Connect email](docs/email.md) · [Roadmap](todo.md)
 

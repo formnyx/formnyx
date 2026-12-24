@@ -2,12 +2,17 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## First sign-in · 24 December 2026
+
+- [x] Confirm the previous Deploy to Cloudflare template generated a Worker, private setup record and successfully claimed account on a separate installation.
+- [x] Replace the required owner-code field with a guided private setup link. Check browser isolation, link expiration, verified signup and the optional backup code locally.
+- [ ] Check the new private link from a fresh deployment in the signed-in Cloudflare dashboard, including switching accounts and verifying the correct D1 shortcut.
+
 ## Cloudflare setup · 24 December 2026
 
 - [x] Remove the required key fields, generate independent Worker secrets on first deploy and keep them stable across updates.
 - [x] Guide the owner through one-time verification in D1 Studio. Test expiration, claim, removal and mobile layout locally.
 - [x] Check a build without local keys. Upgrade the existing Free sandbox through the deploy script and verify sign-in with its original owner.
-- [ ] Complete a fresh account deployment from the button through owner sign-in. See G00 below.
 
 ## Interface and discovery · 24 December 2026
 

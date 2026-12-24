@@ -7,13 +7,146 @@ import { Brand } from "./components";
 const Dashboard = lazy(() => import("./dashboard"));
 const invite = location.pathname === "/invite" ? location.hash.slice(1) : "";
 if (invite) history.replaceState(null, "", "/invite");
-function SignIn({ claim, automatic }: { claim: boolean; automatic: boolean }) {
+const fromSetupLink =
+  location.pathname === "/setup" && location.hash.startsWith("#verify=");
+let setupProof = fromSetupLink ? location.hash.slice("#verify=".length) : "";
+if (fromSetupLink) history.replaceState(null, "", "/setup");
+
+const databases = "https://dash.cloudflare.com/?to=/:account/workers/d1/";
+function VerifyOwner({ studio }: { studio?: string }) {
+  const [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  const [manual, showManual] = useState(false);
+  async function verify(value: string) {
+    wait(true);
+    fail("");
+    try {
+      const input = value.trim();
+      const prefix = location.origin + "/setup#verify=";
+      const proof = input.startsWith(prefix)
+        ? input.slice(prefix.length)
+        : input;
+      if (!/^[0-9a-f]{24}$/i.test(proof))
+        throw new Error(
+          "Use the private setup link for this address or the 24-character backup code.",
+        );
+      await api("/setup/verify", "POST", { proof });
+      location.replace("/setup");
+    } catch (e) {
+      fail(message(e));
+      wait(false);
+      showManual(true);
+    }
+  }
+  useEffect(() => {
+    if (!fromSetupLink) return;
+    const token = setupProof;
+    setupProof = "";
+    void verify(token);
+  }, []);
+  return (
+    <form
+      className="stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!manual || busy) return;
+        const field = e.currentTarget.elements.namedItem(
+          "proof",
+        ) as HTMLInputElement;
+        const value = field.value;
+        field.value = "";
+        void verify(value);
+      }}
+    >
+      <div className="mobile">
+        <Brand />
+      </div>
+      <div className="kicker">
+        <ShieldCheck /> FIRST-TIME SETUP
+      </div>
+      <h2>Connect your workspace</h2>
+      <p>
+        Open your private Cloudflare link to verify ownership. You only need to
+        do this once.
+      </p>
+      <a
+        className="studio-link"
+        href={studio || databases}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {studio ? "Open Cloudflare Studio" : "Open Cloudflare D1"}{" "}
+        <ArrowRight />
+      </a>
+      <ol className="setup-steps">
+        {!studio && (
+          <li>
+            Choose this Worker’s database and open <b>Studio</b>.
+          </li>
+        )}
+        <li>
+          Select <code>formnyx_setup</code> in the table list.
+        </li>
+        <li>
+          Open the private <code>setup_link</code> in your browser. You can also
+          paste it below.
+        </li>
+      </ol>
+      <small>
+        Keep this link private. It expires in 15 minutes. Refresh this page and
+        Studio to replace an expired link.
+      </small>
+      {busy ? (
+        <p role="status">Verifying your link…</p>
+      ) : manual ? (
+        <>
+          <label>
+            Private link or backup code
+            <input
+              type="password"
+              autoComplete="off"
+              name="proof"
+              placeholder="Paste from Cloudflare Studio"
+              required
+              maxLength={400}
+            />
+          </label>
+          <button className="primary large">
+            Continue <ArrowRight />
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={() => showManual(true)}>
+          Paste a link or use a backup code
+        </button>
+      )}
+      {error && (
+        <div role="alert" className="error">
+          {error}
+        </div>
+      )}
+      {studio && (
+        <small>
+          Can’t open Studio? Find your Worker’s database in{" "}
+          <a href={databases} target="_blank" rel="noreferrer">
+            Cloudflare D1
+          </a>
+          .
+        </small>
+      )}
+    </form>
+  );
+}
+function SignIn({ mode, studio }: { mode: string; studio?: string }) {
+  const automatic = mode === "auto";
+  const claim = mode === "claim" || automatic;
+  const invitation = !claim && !!invite;
   const [error, fail] = useState(""),
     [busy, wait] = useState(false),
     [recover, reset] = useState(
       !claim && !invite && location.pathname === "/recover",
     ),
-    [join, register] = useState(!!invite);
+    [join, register] = useState(invitation);
   return (
     <main className="welcome">
       <section className="art">
@@ -49,170 +182,169 @@ function SignIn({ claim, automatic }: { claim: boolean; automatic: boolean }) {
         <small>Self hosted on Cloudflare Workers</small>
       </section>
       <section className="signin">
-        <form
-          className="stack"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            wait(true);
-            fail("");
-            const data = Object.fromEntries(new FormData(e.currentTarget));
-            try {
-              if (recover) await api("/auth/recover", "POST", data);
-              else if (claim) await api("/setup/claim", "POST", data);
-              else if (join)
-                await api("/auth/join", "POST", { ...data, proof: invite });
-              if (!claim)
-                await api("/auth/login", "POST", {
-                  email: data.email,
-                  password: data.password,
-                });
-              if (invite)
-                await api("/invitations/accept", "POST", { token: invite });
-              location.replace("/app");
-            } catch (ex) {
-              fail(message(ex));
-              wait(false);
-            }
-          }}
-        >
-          <div className="mobile">
-            <Brand />
-          </div>
-          <div className="kicker">
-            <ShieldCheck />{" "}
-            {claim
-              ? "FIRST-TIME SETUP"
-              : invite
-                ? "TEAM INVITATION"
-                : "WORKSPACE ACCESS"}
-          </div>
-          <h2>
-            {claim
-              ? "Create your workspace"
-              : join
-                ? "Join your team"
-                : recover
-                  ? "Reset your password"
-                  : "Welcome back"}
-          </h2>
-          {automatic ? (
-            <div className="setup-guide">
-              <strong>Verify you own this deployment</strong>
-              <p>
-                Open{" "}
-                <a
-                  href="https://dash.cloudflare.com/?to=/:account/workers/d1/"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Cloudflare D1 ↗
-                </a>{" "}
-                and choose this Worker’s database. In <b>Studio</b>, select{" "}
-                <code>formnyx_setup</code> and copy the <code>code</code> value.
-              </p>
-              <small>Valid for 15 minutes. Refresh here if it expires.</small>
+        {mode === "verify" ? (
+          <VerifyOwner studio={studio} />
+        ) : (
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              wait(true);
+              fail("");
+              const data = Object.fromEntries(new FormData(e.currentTarget));
+              try {
+                if (recover) await api("/auth/recover", "POST", data);
+                else if (claim) await api("/setup/claim", "POST", data);
+                else if (join)
+                  await api("/auth/join", "POST", { ...data, proof: invite });
+                if (!claim)
+                  await api("/auth/login", "POST", {
+                    email: data.email,
+                    password: data.password,
+                  });
+                if (invitation)
+                  await api("/invitations/accept", "POST", { token: invite });
+                location.replace("/app");
+              } catch (ex) {
+                fail(message(ex));
+                wait(false);
+              }
+            }}
+          >
+            <div className="mobile">
+              <Brand />
             </div>
-          ) : (
-            <p>
+            <div className="kicker">
+              <ShieldCheck />{" "}
               {claim
-                ? "Claim this installation with your bootstrap secret and create the owner account."
-                : recover
-                  ? "Enter your saved code and a new password. This consumes the code, ends all sessions and revokes your backup devices."
-                  : "Sign in to access your forms and responses."}
-            </p>
-          )}
-          {(claim || recover) && (
-            <label>
-              {recover
-                ? "Recovery code"
-                : automatic
-                  ? "Owner code"
-                  : "Bootstrap secret"}
-              <input
-                type="password"
-                name="proof"
-                required
-                autoComplete={automatic ? "one-time-code" : "off"}
-                placeholder={
-                  automatic
-                    ? "Paste the code from Cloudflare"
-                    : recover
+                ? "FIRST-TIME SETUP"
+                : invite
+                  ? "TEAM INVITATION"
+                  : "WORKSPACE ACCESS"}
+            </div>
+            <h2>
+              {claim
+                ? "Create your workspace"
+                : join
+                  ? "Join your team"
+                  : recover
+                    ? "Reset your password"
+                    : "Welcome back"}
+            </h2>
+            {automatic ? (
+              <div className="setup-guide">
+                <CircleCheck />
+                Cloudflare ownership verified
+              </div>
+            ) : (
+              <p>
+                {claim
+                  ? "Claim this installation with your bootstrap secret and create the owner account."
+                  : recover
+                    ? "Enter your saved code and a new password. This consumes the code, ends all sessions and revokes your backup devices."
+                    : "Sign in to access your forms and responses."}
+              </p>
+            )}
+            {((claim && !automatic) || recover) && (
+              <label>
+                {recover ? "Recovery code" : "Bootstrap secret"}
+                <input
+                  type="password"
+                  name="proof"
+                  required
+                  autoComplete="off"
+                  placeholder={
+                    recover
                       ? "From your offline copy"
                       : "From your deployment settings"
+                  }
+                />
+              </label>
+            )}
+            {(claim || join) && (
+              <label>
+                Your name
+                <input
+                  name="name"
+                  required
+                  maxLength={80}
+                  autoComplete="name"
+                />
+              </label>
+            )}
+            <label>
+              Email address
+              <input
+                type="email"
+                name="email"
+                required
+                placeholder="you@company.com"
+                autoComplete="email"
+              />
+            </label>
+            <label>
+              {claim || join || recover
+                ? "Password (at least 12 characters)"
+                : "Password"}
+              <input
+                type="password"
+                name="password"
+                minLength={12}
+                maxLength={128}
+                required
+                autoComplete={
+                  claim || join || recover ? "new-password" : "current-password"
+                }
+                placeholder={
+                  claim || join || recover
+                    ? "Create a password"
+                    : "Enter your password"
                 }
               />
             </label>
-          )}
-          {(claim || join) && (
-            <label>
-              Your name
-              <input name="name" required maxLength={80} autoComplete="name" />
-            </label>
-          )}
-          <label>
-            Email address
-            <input
-              type="email"
-              name="email"
-              required
-              placeholder="you@company.com"
-              autoComplete="email"
-            />
-          </label>
-          <label>
-            Password
-            <input
-              type="password"
-              name="password"
-              minLength={12}
-              maxLength={128}
-              required
-              autoComplete={
-                claim || join || recover ? "new-password" : "current-password"
-              }
-              placeholder="At least 12 characters"
-            />
-          </label>
-          {error && (
-            <div role="alert" className="error">
-              {error}
-            </div>
-          )}
-          <button className="primary large" disabled={busy}>
-            {busy
-              ? "Please wait…"
-              : claim
-                ? "Create workspace"
-                : join
-                  ? "Join workspace"
-                  : recover
-                    ? "Reset and sign in"
-                    : "Sign in"}
-            <ArrowRight />
-          </button>
-          {!claim && !invite && (
-            <button
-              type="button"
-              onClick={() => {
-                fail("");
-                reset(!recover);
-              }}
-            >
-              {recover ? "Back to sign in" : "Use a recovery code"}
+            {error && (
+              <div role="alert" className="error">
+                {error}
+                {automatic && <a href="/setup">Return to setup</a>}
+              </div>
+            )}
+            <button className="primary large" disabled={busy}>
+              {busy
+                ? "Please wait…"
+                : claim
+                  ? "Create workspace"
+                  : join
+                    ? "Join workspace"
+                    : recover
+                      ? "Reset and sign in"
+                      : "Sign in"}
+              <ArrowRight />
             </button>
-          )}
-          {invite && (
-            <button type="button" onClick={() => register(!join)}>
-              {join ? "I already have an account" : "Create an account"}
-            </button>
-          )}
-        </form>
+            {!claim && !invite && (
+              <button
+                type="button"
+                onClick={() => {
+                  fail("");
+                  reset(!recover);
+                }}
+              >
+                {recover ? "Back to sign in" : "Use a recovery code"}
+              </button>
+            )}
+            {invitation && (
+              <button type="button" onClick={() => register(!join)}>
+                {join ? "I already have an account" : "Create an account"}
+              </button>
+            )}
+          </form>
+        )}
       </section>
     </main>
   );
 }
 function App() {
   const [mode, set] = useState("loading"),
+    [studio, setStudio] = useState<string>(),
     [me, user] = useState<Me>(),
     [project, pick] = useState(
       new URLSearchParams(location.search).get("project"),
@@ -224,9 +356,16 @@ function App() {
         claimed: boolean;
         staging: boolean;
         ownerCode?: boolean;
+        verified?: boolean;
+        studio?: string;
       }>("/setup/status");
       if (status.staging) document.body.classList.add("sandbox");
-      if (!status.claimed) return set(status.ownerCode ? "auto" : "claim");
+      if (!status.claimed) {
+        setStudio(status.studio);
+        return set(
+          !status.ownerCode ? "claim" : status.verified ? "auto" : "verify",
+        );
+      }
       if (invite) return set("login");
       const res = await fetch("/api/v1/me");
       if (res.status === 401) return set("login");
@@ -271,10 +410,7 @@ function App() {
       Loading workspace…
     </div>
   ) : (
-    <SignIn
-      claim={mode === "claim" || mode === "auto"}
-      automatic={mode === "auto"}
-    />
+    <SignIn mode={mode} studio={studio} />
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

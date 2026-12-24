@@ -63,7 +63,9 @@ function install(t, secrets = [], rejectUpload = false) {
 
 test("empty install provisions two private secrets once and excludes overlapping builds", (t) => {
   const target = install(t);
-  deploy(target.run);
+  const id = "12345678-1234-1234-1234-123456789abc";
+  deploy(target.run, id);
+  assert.ok(target.calls.at(-1).includes("FORMNYX_D1_ID:" + id));
   assert.ok(target.cleaned());
   assert.deepEqual(
     target.calls.map((a) => a[0]),

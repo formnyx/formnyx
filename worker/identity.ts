@@ -14,6 +14,7 @@ import {
   type C,
   type Runtime,
 } from "./core";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { Hono } from "hono";
 import { utf8 } from "../shared/form";
 
@@ -22,6 +23,7 @@ declare global {
     BOOTSTRAP_SECRET: string;
     APP_MASTER_KEY: string;
     FORMNYX_SETUP_KEY?: string;
+    FORMNYX_D1_ID?: string;
     STAGING?: string;
   }
 }
@@ -36,7 +38,14 @@ const setupKey = (env: Env) =>
 // row in the database cannot choose an arbitrary owner proof.
 function ownerCode(c: C, expiresAt: number) {
   return createHmac("sha256", c.env.FORMNYX_SETUP_KEY!)
-    .update(JSON.stringify(["formnyx/owner/v1", c.get("instance"), expiresAt]))
+    .update(
+      JSON.stringify([
+        "formnyx/owner/v2",
+        c.get("instance"),
+        new URL(c.req.url).origin,
+        expiresAt,
+      ]),
+    )
     .digest("hex")
     .slice(0, 24)
     .toUpperCase();
@@ -52,14 +61,17 @@ async function issueOwnerCode(c: C) {
   const now = Date.now();
   if ((await expiry(c)) > now) return;
   const until = now + 15 * 60 * 1000;
+  const proof = ownerCode(c, until);
+  const origin = new URL(c.req.url).origin;
   await sql(
     c,
-    `INSERT INTO formnyx_setup(id,code,expires_at)
-    SELECT 1,?,? FROM installation WHERE id=1 AND owner IS NULL AND maintenance=0
-    ON CONFLICT(id) DO UPDATE SET code=excluded.code, expires_at=excluded.expires_at
+    `INSERT INTO formnyx_setup(id,code,expires_at,setup_link)
+    SELECT 1,?,?,? FROM installation WHERE id=1 AND owner IS NULL AND maintenance=0
+    ON CONFLICT(id) DO UPDATE SET code=excluded.code, expires_at=excluded.expires_at, setup_link=excluded.setup_link
     WHERE formnyx_setup.expires_at<=?`,
-    ownerCode(c, until),
+    proof,
     until,
+    origin + "/setup#verify=" + proof,
     now,
   ).run();
 }
@@ -161,7 +173,9 @@ export async function checkInstallation(c: C) {
     throw new Problem(503, "SETUP_REQUIRED");
   // Verify the current schema before the first claim and during readiness probes.
   if (!row.owner || c.req.path === "/healthz")
-    await c.env.DB.prepare("SELECT code FROM formnyx_setup LIMIT 0").run();
+    await c.env.DB.prepare(
+      "SELECT setup_link FROM formnyx_setup LIMIT 0",
+    ).run();
   return row;
 }
 export const api = new Hono<Runtime>();
@@ -172,7 +186,11 @@ api.use("*", async (c, next) => {
   const row = await checkInstallation(c);
   c.set("instance", row.instance);
   c.set("owner", row.owner);
-  if (c.req.path.includes("/auth/") || c.req.path.endsWith("/setup/claim")) {
+  if (
+    c.req.path.includes("/auth/") ||
+    c.req.path.endsWith("/setup/claim") ||
+    c.req.path.endsWith("/setup/verify")
+  ) {
     const { success } = await c.env.AUTH_RATE.limit({
       key: row.instance + ":" + (c.req.header("cf-connecting-ip") || "local"),
     });
@@ -180,21 +198,56 @@ api.use("*", async (c, next) => {
   }
   await next();
 });
+const cookieName = (c: C) =>
+  c.req.url.startsWith("https:") ? "__Host-formnyx-setup" : "formnyx-setup";
+const invalidLink =
+  "This private link is invalid or expired. Reopen setup and use the latest link in Cloudflare.";
+api.post("/setup/verify", async (c) => {
+  const { proof } = z
+    .object({ proof: z.string().max(128) })
+    .strict()
+    .parse(await body(c));
+  if (
+    c.get("owner") ||
+    !c.env.FORMNYX_SETUP_KEY ||
+    !(await validOwnerProof(c, proof))
+  )
+    throw new Problem(403, "INVALID_PROOF", invalidLink);
+  setCookie(c, cookieName(c), proof.trim(), {
+    httpOnly: true,
+    secure: c.req.url.startsWith("https:"),
+    sameSite: "Strict",
+    path: "/",
+    maxAge: 900,
+  });
+  return c.json({ verified: true });
+});
 api.get("/setup/status", async (c) => {
   const claimed = !!c.get("owner");
   const ownerCode = !claimed && !!c.env.FORMNYX_SETUP_KEY;
-  if (ownerCode) await issueOwnerCode(c);
-  c.header("Cache-Control", "no-store");
-  return c.json({ claimed, staging: c.env.STAGING === "true", ownerCode });
+  const status = { claimed, staging: c.env.STAGING === "true", ownerCode };
+  if (!ownerCode) return c.json(status);
+  await issueOwnerCode(c);
+  const verified = await validOwnerProof(c, getCookie(c, cookieName(c)) || "");
+  const id = c.env.FORMNYX_D1_ID || "";
+  const studio = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)
+    ? "https://dash.cloudflare.com/?to=/:account/workers/d1/databases/" +
+      id +
+      "/studio"
+    : undefined;
+  return c.json({ ...status, verified, studio });
 });
 api.post("/setup/claim", async (c) => {
   const data = login.parse(await body(c));
-  if (c.get("owner") || !(await validOwnerProof(c, data.proof || "")))
+  const proof =
+    data.proof ??
+    (c.env.FORMNYX_SETUP_KEY ? getCookie(c, cookieName(c)) : undefined);
+  if (c.get("owner") || !(await validOwnerProof(c, proof || "")))
     throw new Problem(
       403,
       "INVALID_PROOF",
       c.env.FORMNYX_SETUP_KEY
-        ? "Incorrect or expired owner code. Refresh this page and copy the latest code from Cloudflare D1."
+        ? invalidLink
         : "Check your bootstrap secret and try again.",
     );
   const now = Date.now();
@@ -270,6 +323,11 @@ api.post("/setup/claim", async (c) => {
   if (!out[0].meta.changes) throw new Problem(409, "ALREADY_CLAIMED");
   for (const cookie of headers.getSetCookie())
     c.header("Set-Cookie", cookie, { append: true });
+  if (c.env.FORMNYX_SETUP_KEY)
+    deleteCookie(c, cookieName(c), {
+      path: "/",
+      secure: c.req.url.startsWith("https:"),
+    });
   return c.json({ claimed: true }, 201);
 });
 api.post("/auth/login", async (c) => {

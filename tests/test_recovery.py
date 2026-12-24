@@ -37,7 +37,7 @@ class Fixture(Source):
         if path == "settings/kit/start":
             return self.grant
         if path == "kit/manifest":
-            return dict(schemaVersion=10,applicationVersion="0.1.0",started=1000,
+            return dict(schemaVersion=11,applicationVersion="0.1.0",started=1000,
                         exportId=self.grant["exportId"],installationId=self.grant["installationId"],counts={k:len(v) for k,v in self.rows.items()})
         if path.startswith("kit/page"):
             rows = self.rows[path.split("/")[2].split("?")[0]]

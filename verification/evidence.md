@@ -1,5 +1,16 @@
 # Verification record
 
+## 24 December 2026 · First sign-in
+
+| Environment | Exercise | Result |
+|---|---|---|
+| Previous template deployed by the owner | Verified the Worker’s D1 binding, the transition from unclaimed to claimed on the expected origin and removal of the earlier setup code. No application credentials were changed. | PASS |
+| Local Worker and Edge | Opened the private setup link from local D1. Checked that the address bar was cleared and the form contained only name, email and password. Checked the separate backup flow, invalid link handling, a second browser, the Studio URL for a simulated binding, signup and removal of the cookie and setup record. Inspected layouts at 320, 390, 768, 1024 and 1366 pixels. | PASS |
+| Automated checks | `npm run verify` passed 19 Node and five Python tests, build, dry run, site and application browser suites. Checked expiry, rejection on a different origin, required verification and cookie attributes. | PASS |
+| Existing Free sandbox | Applied migration 0011 and deployed with the D1 shortcut configured. Verified the existing synthetic owner could sign in, use the dashboard, open Studio and sign out. | PASS |
+
+The new link still needs a fresh install check through the authenticated Cloudflare Studio interface. No access credentials, private URLs or account identifiers are included in this record.
+
 ## 24 December 2026 · Cloudflare setup
 
 | Environment | Exercise | Result |

@@ -44,7 +44,7 @@ function wrangler(config) {
   };
 }
 
-export function deploy(run) {
+export function deploy(run, databaseId) {
   run(["d1", "migrations", "apply", "DB", "--remote"]);
   function hasMaster() {
     const bindings = run(["secret", "list", "--format", "json"], true);
@@ -63,6 +63,9 @@ export function deploy(run) {
     return false;
   }
   const publish = ["deploy", "--keep-vars"];
+  // Public resource identifier for the Cloudflare Studio shortcut. Never pass
+  // an API token, an account identifier or a private setup link to the client.
+  if (databaseId) publish.push("--var", "FORMNYX_D1_ID:" + databaseId);
   if (hasMaster()) return run(publish);
 
   // A claimed database must never be given a replacement key. On failure the
@@ -107,5 +110,9 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length && (args.length !== 2 || args[0] !== "--config"))
     throw Error("Expected --config <built Worker configuration>");
-  deploy(wrangler(args[1] || builtConfig()));
+  const config = args[1] || builtConfig();
+  const db = JSON.parse(readFileSync(config, "utf8")).d1_databases.find(
+    (d) => d.binding === "DB",
+  );
+  deploy(wrangler(config), db?.database_id);
 }

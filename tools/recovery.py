@@ -114,7 +114,7 @@ class Source:
             self.token = grant["token"]
             try:
                 metadata = self.call("kit/manifest")
-                require(metadata["exportId"] == grant["exportId"] and metadata["schemaVersion"] in (8, 9, 10))
+                require(metadata["exportId"] == grant["exportId"] and metadata["schemaVersion"] in (8, 9, 10, 11))
                 files = {}
                 total = 0
                 for name in FIELDS:
@@ -203,7 +203,7 @@ def unpack(archive, identity, directory):
                 if i == 0:
                     require(item.size <= 65536)
                     manifest = parse(src.read())
-                    require(manifest["formatVersion"] == 1 and manifest["schemaVersion"] in (8, 9, 10) and
+                    require(manifest["formatVersion"] == 1 and manifest["schemaVersion"] in (8, 9, 10, 11) and
                             manifest["scope"] == "installation" and manifest["applicationVersion"] == "0.1.0")
                     require(set(manifest["files"]) == set(expected[1:]))
                     require(str(UUID(manifest["exportId"])) == manifest["exportId"])

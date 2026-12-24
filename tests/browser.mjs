@@ -58,7 +58,7 @@ try {
   page.on("response", (r) => {
     if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
   });
-  function privateSetupCode() {
+  function privateSetupLink() {
     for (const name of readdirSync(dir, { recursive: true })) {
       if (!name.endsWith(".sqlite")) continue;
       const db = new DatabaseSync(resolve(dir, name), { readOnly: true });
@@ -70,7 +70,8 @@ try {
             )
             .get()
         )
-          return db.prepare("SELECT code FROM formnyx_setup").get()?.code;
+          return db.prepare("SELECT setup_link FROM formnyx_setup").get()
+            ?.setup_link;
       } finally {
         db.close();
       }
@@ -118,19 +119,55 @@ try {
     "Status",
     await (await fetch(base + "/api/v1/setup/status")).text(),
   );
-  await page.getByLabel("Owner code").waitFor();
+  await page.getByRole("heading", { name: "Connect your workspace" }).waitFor();
+  const studio = page.getByRole("link", { name: "Open Cloudflare Studio" });
+  await expect(studio).toHaveAttribute(
+    "href",
+    "https://dash.cloudflare.com/?to=/:account/workers/d1/databases/12345678-1234-1234-1234-123456789abc/studio",
+  );
   await capture("setup", true);
-  const proof = privateSetupCode();
-  assert.ok(proof && !(await page.content()).includes(proof));
-  await page.getByLabel("Owner code").fill(proof);
+  const link = privateSetupLink();
+  assert.ok(link?.startsWith(base + "/setup#verify="));
+  const proof = link.split("=")[1];
+  assert.ok(!(await page.content()).includes(proof));
+  assert.equal(await page.getByLabel("Password").count(), 0);
+  const fallback = await browser.newPage();
+  await fallback.goto(base);
+  await fallback
+    .getByRole("button", { name: "Paste a link or use a backup code" })
+    .click();
+  await fallback
+    .getByLabel("Private link or backup code")
+    .fill("https://fallback.example/setup#verify=" + proof);
+  await fallback.getByRole("button", { name: "Continue" }).click();
+  await fallback.getByRole("alert").waitFor();
+  await fallback.getByLabel("Private link or backup code").fill(proof);
+  await fallback.getByRole("button", { name: "Continue" }).click();
+  await fallback.getByText("Cloudflare ownership verified").waitFor();
+  await fallback.close();
+  await page.reload();
+  await page.getByRole("heading", { name: "Connect your workspace" }).waitFor();
+  await page.goto(link);
+  await page.getByText("Cloudflare ownership verified").waitFor();
+  assert.equal(page.url(), base + "/setup");
+  assert.equal(await page.locator("input[name=proof]").count(), 0);
+  assert.ok(!(await page.content()).includes(proof));
+  await capture("verified", true);
   await page.getByLabel("Your name").fill("Test Owner");
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password").fill(password);
   await click("Create workspace");
   await page.getByText("No forms yet").waitFor();
   await readiness(true);
-  assert.equal(privateSetupCode(), undefined);
-  console.log("One-time owner code, claim, cleanup and login passed");
+  assert.equal(privateSetupLink(), undefined);
+  assert.ok(
+    !(await page.context().cookies()).some((c) =>
+      c.name.endsWith("formnyx-setup"),
+    ),
+  );
+  console.log(
+    "Private link, backup, verified signup, cleanup and login passed",
+  );
   await capture("dashboard", true);
   await click("New project");
   await page.getByLabel("Project name").waitFor();
@@ -594,7 +631,7 @@ try {
   ).json();
   assert.equal(metadata.exportId, permit.exportId);
   assert.equal(metadata.counts.user, 2);
-  assert.equal(metadata.schemaVersion, 10);
+  assert.equal(metadata.schemaVersion, 11);
   assert.equal(
     (await fetch(kitUrl + "page/email_confirmations", { headers: kitHeaders }))
       .status,
