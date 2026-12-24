@@ -56,8 +56,11 @@
   grid-column: 1/-1;
 }
 .email-confirm {
-  grid-template-columns: minmax(0, 240px) max-content;
+  grid-template-columns: 240px minmax(0, 1fr);
   align-items: end;
+}
+.email-confirm button {
+  justify-self: start;
 }
 .privacy {
   display: flex;

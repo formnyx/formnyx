@@ -674,6 +674,14 @@ try {
   await click("Save email settings");
   await click("Send verification email");
   await page.getByLabel("Verification code").waitFor({ timeout: 6000 });
+  const previousSize = page.viewportSize();
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    const box = await page.getByLabel("Verification code").boundingBox();
+    assert.ok(box && box.width >= 180 && box.x + box.width <= width);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await page.setViewportSize(previousSize);
   const code = (await simulatedMessages(2))
     .filter((text) => !first.includes(text))
     .join("")
