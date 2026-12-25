@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import {
   api,
+  projectRows,
   templates,
   message,
   date,
@@ -117,13 +118,14 @@ function Dashboard({
   }
   useEffect(() => {
     run(async () => {
-      forms((await api<{ items: FormRow[] }>(root + "/forms")).items);
+      if (tab === "Forms" || tab === "Inbox")
+        forms(await projectRows<FormRow>(root + "/forms"));
       if (project.role !== "viewer")
         people((await api<{ items: Member[] }>(root + "/members")).items);
       if (tab === "Members" && owner) {
-        const active = (
-          await api<{ items: typeof pendingInvites }>(root + "/invitations")
-        ).items;
+        const active = await projectRows<(typeof pendingInvites)[number]>(
+          root + "/invitations",
+        );
         pending(active);
         setLink((current) =>
           active.some((i) => i.id === current?.id) ? current : undefined,
@@ -348,7 +350,12 @@ function Dashboard({
           {tab === "Alerts" && <Notifications root={root} owner={owner} />}
           {tab === "Account" && <Account />}
           {tab === "Inbox" && (
-            <Inbox project={project} members={members} manager={manager} />
+            <Inbox
+              forms={rows}
+              project={project}
+              members={members}
+              manager={manager}
+            />
           )}
           {tab === "Analytics" && (
             <div className="panel stack">
@@ -435,8 +442,9 @@ function Dashboard({
                         value={invitation.link}
                       />
                       <small>
-                        Copy now and send it to one person. If you lose the
-                        link, revoke it and create another.
+                        Link {invitation.id.slice(0, 8)}. Copy now and send it
+                        to one person. If you lose the link, revoke it and
+                        create another.
                       </small>
                     </div>
                   )}
@@ -450,14 +458,16 @@ function Dashboard({
               </div>
               {owner && pendingInvites.length > 0 && (
                 <>
-                  <h3>Pending invitations</h3>
+                  <h3>Pending invitations ({pendingInvites.length})</h3>
                   {pendingInvites.map((i) => (
                     <div className="row" key={i.id}>
                       <b>
                         {i.role}
                         {invitation?.id === i.id ? " · Just created" : ""}
                       </b>
-                      <small className="grow">Expires {date(i.expires)}</small>
+                      <small className="grow">
+                        Link {i.id.slice(0, 8)} · Expires {date(i.expires)}
+                      </small>
                       <button
                         disabled={busy}
                         onClick={() => {
@@ -547,9 +557,9 @@ function Dashboard({
               <h3>Data protection</h3>
               <p>
                 Removed responses stay in Inbox → Trash for 30 days. Use the
-                Inbox export controls for a manual copy of each page. For an
-                encrypted installation snapshot, use the recovery tool described
-                in OPERATIONS.md. It pauses intake during export.
+                Inbox export controls for a copy of all matching responses. For
+                an encrypted installation snapshot, use the recovery tool
+                described in OPERATIONS.md. It pauses intake during export.
               </p>
               <p>
                 Last export session ended ·{" "}

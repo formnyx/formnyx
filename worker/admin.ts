@@ -1,3 +1,4 @@
+import { responseCsv } from "../shared/export";
 import { tags } from "../shared/rules";
 import { z } from "zod";
 import { api } from "./identity";
@@ -100,15 +101,40 @@ api.post("/projects/:p/members", async (c) => {
     201,
   );
 });
-api.get("/projects/:p/invitations", (c) =>
-  items(
+// The public invite ID is a digest prefix. Never expose a full digest in a cursor.
+async function projectList(c: C, kind: "forms" | "invitations") {
+  const forms = kind === "forms";
+  const query = c.req.query("cursor");
+  const cursor =
+    query === undefined
+      ? null
+      : z
+          .tuple([
+            z.coerce.number().int().nonnegative().safe(),
+            forms ? z.uuid() : z.string().regex(/^[a-f0-9]{24}$/),
+          ])
+          .parse(query.split("."));
+  const order = forms ? "created" : "expires";
+  const key = forms ? "id" : "substr(digest,1,24)";
+  const base = forms
+    ? `SELECT id,name,status,public,rev,version,created FROM forms WHERE project=? AND ${allowed("forms.project", all)}`
+    : `SELECT substr(digest,1,24) AS id,role,expires FROM invites WHERE project=? AND ${allowed("invites.project", roles)} AND used_by IS NULL AND expires>?`;
+  const after = cursor ? ` AND (${order},${key}) < (?,?)` : "";
+  const { results } = await sql(
     c,
-    `SELECT substr(digest,1,24) AS id,role,expires FROM invites WHERE project=? AND ${allowed("invites.project", roles)} AND used_by IS NULL AND expires>? ORDER BY expires DESC LIMIT 50`,
+    `${base}${after} ORDER BY ${order} DESC,${key} DESC LIMIT 51`,
     c.req.param("p"),
     who(c),
-    Date.now(),
-  ),
-);
+    ...(forms ? [] : [Date.now()]),
+    ...(cursor ?? []),
+  ).all<{ id: string; created?: number; expires?: number }>();
+  const last = results[49];
+  return c.json({
+    items: results.slice(0, 50),
+    nextCursor: results.length > 50 ? last[order] + "." + last.id : null,
+  });
+}
+api.get("/projects/:p/invitations", (c) => projectList(c, "invitations"));
 api.delete("/projects/:p/invitations/:id", async (c) => {
   fresh(c);
   const id = z
@@ -156,14 +182,7 @@ api.delete("/projects/:p/members/:id", async (c) => {
   );
   return c.json({ ok: true });
 });
-api.get("/projects/:p/forms", (c) =>
-  items(
-    c,
-    `SELECT id,name,status,public,rev,version,created FROM forms WHERE project=? AND ${allowed("forms.project", all)} ORDER BY created DESC LIMIT 50`,
-    c.req.param("p"),
-    who(c),
-  ),
-);
+api.get("/projects/:p/forms", (c) => projectList(c, "forms"));
 api.post("/projects/:p/forms", async (c) => {
   const config = schema.parse(await body(c)),
     id = uuid();
@@ -302,11 +321,6 @@ api.post("/forms/:id/:action", async (c) => {
   return c.json({ rev: rev + 1 });
 });
 const status = z.enum(["new", "in_progress", "resolved", "archived", "spam"]);
-const csv = (v: unknown) => {
-  let str = String(v ?? "");
-  if (/^(?:\s*[=+@-]|[\t\n\r])/.test(str)) str = "'" + str;
-  return '"' + str.replaceAll('"', '""') + '"';
-};
 async function inbox(c: C, download = false) {
   const q = c.req.query(),
     project = c.req.param("p"),
@@ -385,23 +399,7 @@ async function inbox(c: C, download = false) {
   if (q.format === "csv") {
     c.header("Content-Type", "text/csv; charset=utf-8");
     c.header("Content-Disposition", 'attachment; filename="formnyx.csv"');
-    const keys = Array.from(
-      new Set(rows.flatMap((r) => Object.keys(r.payload))),
-    );
-    const data = rows.map((r) => [
-      r.id,
-      new Date(r.created).toISOString(),
-      ...keys.map((k) =>
-        typeof r.payload[k] === "object"
-          ? JSON.stringify(r.payload[k])
-          : r.payload[k],
-      ),
-    ]);
-    return c.body(
-      [["id", "received", ...keys], ...data]
-        .map((row) => row.map(csv).join(","))
-        .join("\r\n"),
-    );
+    return c.body(responseCsv(rows));
   }
   return c.json({
     schema: 1,

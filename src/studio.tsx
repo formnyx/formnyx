@@ -22,6 +22,7 @@ import {
 import { choices, types, type Config, type Field } from "../shared/form";
 import {
   api,
+  ApiError,
   link,
   message,
   origin,
@@ -136,7 +137,7 @@ export default function Studio({
       error("");
     } catch (e) {
       error(message(e));
-      if (message(e).includes("changed")) block(true);
+      if (e instanceof ApiError && e.code === "CONFLICT") block(true);
     } finally {
       wait(false);
       lock.current = false;

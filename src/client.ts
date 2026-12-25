@@ -40,6 +40,14 @@ export type Entry = {
 };
 export const origin = location.origin;
 export const link = (f: FormRow) => origin + "/f/" + f.public;
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
 export async function api<T = unknown>(
   path: string,
   method = "GET",
@@ -56,9 +64,11 @@ export async function api<T = unknown>(
   });
   const response = await res.json().catch(() => null);
   if (!res.ok || !response)
-    throw new Error(
+    throw new ApiError(
       (response as { error?: { message: string } })?.error?.message ||
         "Request failed. Check your connection and try again.",
+      (response as { error?: { code?: string } })?.error?.code ??
+        "REQUEST_FAILED",
     );
   return response as T;
 }
@@ -67,6 +77,10 @@ export const message = (e: unknown) =>
 export const date = (n: number) =>
   new Date(n).toLocaleString(undefined, {
     month: "short",
+    year:
+      new Date(n).getFullYear() === new Date().getFullYear()
+        ? undefined
+        : "numeric",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
@@ -171,4 +185,17 @@ export const templates: Record<string, Config> = {
 export async function logout() {
   await api("/auth/logout", "POST", {});
   location.replace("/login");
+}
+
+export async function projectRows<T>(path: string) {
+  const rows: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const result: { items: T[]; nextCursor: string | null } = await api(
+      path + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+    );
+    rows.push(...result.items);
+    cursor = result.nextCursor;
+  } while (cursor);
+  return rows;
 }

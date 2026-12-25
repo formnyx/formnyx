@@ -1,13 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Download,
-  Trash2,
-  Search,
-  Undo2,
-  Mail,
-  MailOpen,
-  X,
-} from "lucide-react";
+import { Trash2, Search, Undo2, Mail, MailOpen, X } from "lucide-react";
 import {
   api,
   date,
@@ -18,11 +10,14 @@ import {
 } from "./client";
 const statuses = ["new", "in_progress", "resolved", "spam", "archived"];
 type Note = { name: string; body: string; created: number };
+import { ResponseExport } from "./response-export";
 export function Inbox({
+  forms,
   project,
   members,
   manager,
 }: {
+  forms: { id: string; name: string }[];
   project: Project;
   members: Member[];
   manager: boolean;
@@ -33,8 +28,10 @@ export function Inbox({
     [tag, filterTag] = useState(""),
     [view, setView] = useState("all"),
     [search, query] = useState(""),
-    [cursor, page] = useState(""),
-    [next, more] = useState(""),
+    [history, navigate] = useState<string[]>([]),
+    [form, chooseForm] = useState(""),
+    cursor = history.at(-1) ?? "",
+    [next, more] = useState<string | null>(null),
     [selected, select] = useState<Entry>(),
     [notes, update] = useState<Note[]>([]),
     [err, error] = useState(""),
@@ -43,6 +40,7 @@ export function Inbox({
   const staff = project.role !== "viewer",
     params = new URLSearchParams({
       view,
+      form,
       cursor,
       q: search,
       status,
@@ -55,9 +53,10 @@ export function Inbox({
   useEffect(() => {
     let active = true;
     wait(true);
+    more(null);
     async function load() {
       try {
-        const res = await api<{ items: Entry[]; nextCursor: string }>(
+        const res = await api<{ items: Entry[]; nextCursor: string | null }>(
           path + "/submissions?" + params,
         );
         if (active) {
@@ -71,14 +70,19 @@ export function Inbox({
         if (active) wait(false);
       }
     }
-    const initial = setTimeout(load, 180),
-      timer = setInterval(() => {
-        if (!document.hidden) load();
-      }, 30000);
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      if (!document.hidden) await load();
+      if (active) timer = setTimeout(poll, 30000);
+    }
+    const initial = setTimeout(async () => {
+      await load();
+      if (active) timer = setTimeout(poll, 30000);
+    }, 180);
     return () => {
       active = false;
       clearTimeout(initial);
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [params, tick]);
   useEffect(() => {
@@ -118,22 +122,6 @@ export function Inbox({
       error(message(ex));
     }
   }
-  async function download(format: string) {
-    try {
-      const r = await fetch(
-        "/api/v1" + path + "/export?" + params + "&format=" + format,
-      );
-      if (!r.ok)
-        throw new Error("Export requires manager access and a recent sign-in.");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(await r.blob());
-      a.download = "responses." + format;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-    } catch (e) {
-      error(message(e));
-    }
-  }
   return (
     <>
       <div className="toolbar">
@@ -144,7 +132,7 @@ export function Inbox({
             placeholder="Search last 30 days"
             value={search}
             onChange={(e) => {
-              page("");
+              navigate([]);
               query(e.target.value);
             }}
           />
@@ -153,7 +141,7 @@ export function Inbox({
           aria-label="View"
           value={view}
           onChange={(e) => {
-            page("");
+            navigate([]);
             setView(e.target.value);
             select(undefined);
           }}
@@ -174,7 +162,7 @@ export function Inbox({
           value={status}
           onChange={(e) => {
             filter(e.target.value);
-            page("");
+            navigate([]);
           }}
         >
           <option value="">All statuses</option>
@@ -190,20 +178,35 @@ export function Inbox({
             value={tag}
             onChange={(e) => {
               filterTag(e.target.value);
-              page("");
+              navigate([]);
             }}
           />
         )}
-        {manager && (
-          <>
-            <button onClick={() => download("csv")}>
-              <Download />
-              Page CSV
-            </button>
-            <button onClick={() => download("json")}>JSON</button>
-          </>
-        )}
+        <select
+          aria-label="Filter by form"
+          value={form}
+          onChange={(e) => {
+            navigate([]);
+            chooseForm(e.target.value);
+            select(undefined);
+          }}
+        >
+          <option value="">All forms</option>
+          {forms.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
       </div>
+      {manager && (
+        <ResponseExport
+          key={params}
+          path={path}
+          params={params}
+          disabled={loading || !!err || !entries.length}
+        />
+      )}
       {err && (
         <p role="alert" className="error">
           {err}
@@ -306,8 +309,23 @@ export function Inbox({
         )}
       </div>
       <div className="row">
-        {cursor && <button onClick={() => page("")}>First page</button>}
-        {next && <button onClick={() => page(next)}>Next page</button>}
+        {history.length > 1 && (
+          <button onClick={() => navigate([])}>First page</button>
+        )}
+        {cursor && (
+          <button onClick={() => navigate(history.slice(0, -1))}>
+            Previous page
+          </button>
+        )}
+        {(cursor || next) && <span>Page {history.length + 1}</span>}
+        {next && (
+          <button
+            disabled={loading}
+            onClick={() => navigate([...history, next])}
+          >
+            Next page
+          </button>
+        )}
       </div>
       {selected && (
         <dialog

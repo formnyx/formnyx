@@ -4,11 +4,13 @@
 
 **No monthly Formnyx submission cap.** No per-response license fee. [Cloudflare usage limits, rate limits and email quotas apply](docs/compare.md#is-formnyx-unlimited).
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
+### Deploy your first form
 
-**For a private copy**, check **Create private Git repository** on Cloudflare’s setup screen. Use a unique project name. Keep public form endpoints open by leaving **Protect with Cloudflare Access** off or choosing **Previews only**. [Which settings should I choose?](docs/deploy.md#cloudflare-settings)
+1. Choose **Create private Git repository** in Cloudflare to keep your copy private.
+2. Give the project a unique name. Create a new D1 database and queue. For public forms, leave Cloudflare Access off or choose **Previews only**.
+3. After deployment, open your site and follow the private link in D1 Studio to prove ownership. Formnyx generates the keys for you.
 
-**No keys to generate.** Confirm the Cloudflare resources, then open your deployed site. Follow the private setup link in Cloudflare Studio to create your account. No code entry is required.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx) · [See every setup setting](docs/deploy.md#cloudflare-settings)
 
 [Setup guide](docs/deploy.md) · [Try locally](#run-locally) · [Compare alternatives](docs/compare.md) · [Connect email](docs/email.md) · [Roadmap](todo.md)
 

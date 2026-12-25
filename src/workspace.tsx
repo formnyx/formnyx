@@ -246,8 +246,7 @@ export function FormLibrary({
           ))}
         </select>
         <small role="status">
-          {shown.length} of {rows.length} {rows.length === 50 ? "recent " : ""}
-          {rows.length === 1 ? "form" : "forms"}
+          {shown.length} of {rows.length} {rows.length === 1 ? "form" : "forms"}
         </small>
       </div>
       <div className="cards">

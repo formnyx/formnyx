@@ -679,7 +679,11 @@ try {
     await page.setViewportSize({ width, height: 840 });
     const box = await page.getByLabel("Verification code").boundingBox();
     assert.ok(box && box.width >= 180 && box.x + box.width <= width);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
   }
   await page.setViewportSize(previousSize);
   const code = (await simulatedMessages(2))
@@ -841,6 +845,99 @@ try {
     );
     assert.equal((await latest()).length, persisted.items.length);
     console.log("Restricted origins and denied-write check passed");
+  }
+  {
+    for (let i = 0; i < 21; i++)
+      assert.equal(
+        (
+          await request("/forms/" + form.id + "/test-submissions", data)
+        ).status(),
+        201,
+      );
+    await click("Inbox");
+    await page.getByLabel("View", { exact: true }).selectOption("test");
+    await page.getByLabel("Filter by form").selectOption(form.id);
+    await click("Next page");
+    await page.getByText("Page 2", { exact: true }).waitFor();
+    await page.getByLabel("Export scope").selectOption("all");
+    for (const format of ["json", "csv"]) {
+      await page.getByLabel("Export format").selectOption(format);
+      const download = page.waitForEvent("download");
+      await click("Export " + format.toUpperCase());
+      const contents = readFileSync(await (await download).path(), "utf8");
+      const ids =
+        format === "json"
+          ? JSON.parse(contents).items.map((r) => r.id)
+          : contents
+              .split("\r\n")
+              .slice(1)
+              .map((r) => r.split(",")[0]);
+      assert.equal(ids.length, 23);
+      assert.equal(new Set(ids).size, 23);
+    }
+    await click("Previous page");
+    await page.getByText("Page 1", { exact: true }).waitFor();
+    const oldest = (
+      await (await request(projectPath + "/members", { role: "viewer" })).json()
+    ).id;
+    for (let i = 0; i < 50; i++) {
+      assert.equal(
+        (
+          await request(projectPath + "/forms", {
+            ...current.live,
+            name: "More forms " + i,
+          })
+        ).status(),
+        201,
+      );
+      assert.equal(
+        (await request(projectPath + "/members", { role: "viewer" })).status(),
+        201,
+      );
+    }
+    for (const [route, id] of [
+      ["forms", form.id],
+      ["invitations", oldest],
+    ]) {
+      const url = path + projectPath + "/" + route;
+      const first = await (await ctx.get(url)).json();
+      assert.equal(first.items.length, 50);
+      assert.ok(first.nextCursor);
+      const rest = await (
+        await ctx.get(url + "?cursor=" + encodeURIComponent(first.nextCursor))
+      ).json();
+      assert.ok(rest.items.some((r) => r.id === id));
+      assert.equal(rest.nextCursor, null);
+      assert.ok(
+        !rest.items.some((r) => first.items.some((x) => x.id === r.id)),
+      );
+    }
+    await click("Forms");
+    await page.getByLabel("Find a form").fill("More forms 49");
+    await page
+      .getByRole("heading", { name: "More forms 49", exact: true })
+      .waitFor();
+    await page.getByLabel("Find a form").fill(current.live.name);
+    await page
+      .getByRole("heading", { name: current.live.name, exact: true })
+      .first()
+      .waitFor();
+    await click("Members");
+    await page
+      .getByText("Link " + oldest.slice(0, 8), { exact: false })
+      .first()
+      .waitFor();
+    assert.equal(
+      (
+        await ctx.delete(path + projectPath + "/invitations/" + oldest, {
+          headers: { Origin: base },
+        })
+      ).status(),
+      200,
+    );
+    console.log(
+      "23-row filtered CSV and JSON, previous page, older forms and invitation revocation passed",
+    );
   }
   const second = await browser.newContext();
   const accountCall = (uri, data) =>

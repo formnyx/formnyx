@@ -4,14 +4,14 @@
 
 Press **Ctrl K** on Windows or Linux, or **⌘ K** on macOS, to search workspace pages. Owners and managers can also open a recent form by name. Press Enter for the first match or Tab to a specific result. Escape closes the dialog. On small screens, choose a section from the page menu below the workspace picker.
 
-In **Forms**, filter the 50 most recent forms by name and status. In Studio, switch the preview between desktop and mobile widths. These controls only change the preview. Your system’s reduced motion setting disables the interface transitions.
+In **Forms**, filter all project forms by name and status. In Studio, switch the preview between desktop and mobile widths. These controls only change the preview. Your system’s reduced motion setting disables the interface transitions.
 
 ## Collect a response
 
 1. Choose **New form** and select a template. For existing websites, choose **Endpoint** and use your own named fields.
 2. Edit labels and keys, reorder fields and choose validation and sharing in Settings. Wait for the draft to save and select Publish.
 3. Use Test for a staff-only record without automation. Share the hosted page or copy the POST URL. Real requests to a public URL are live records.
-4. Open Inbox. Review fields, mark read, assign, comment, change status or move an item to trash. A manager can restore a response for 30 days. CSV and JSON exports cover the current page. Save each page separately.
+4. Open Inbox. Review fields, mark read, assign, comment, change status or move an item to trash. A manager can restore a response for 30 days.
 
 For external testers, choose POST and submit the published field keys. Browser JavaScript receives a JSON receipt for multipart, URL-encoded and JSON requests. A normal browser form submission goes to the thank-you page. Set `Accept: application/json` explicitly for clients that request HTML. Send multipart bodies with `FormData` so the browser supplies the boundary.
 
@@ -31,13 +31,19 @@ const receipt = await response.json()
 if (!response.ok) throw new Error(receipt.error?.message ?? 'Check the request')
 ```
 
+## Filter and export responses
+
+Use **All forms** to select one form. Changing filters returns to the first page. Use **Previous page** to go back without clearing the filters.
+
+Owners and managers can export after a recent sign-in. Choose **Current page** or **All matching responses**, select CSV or JSON and click Export. All matching starts on page one and respects the active filters. Results are read live, so changes during export can affect them. If the browser reaches 20 MB of response data or a CSV is too wide, narrow the filters. No partial file is saved.
+
 ## Invite a teammate
 
 1. Sign in as project owner and select the project. Open **Management → Members** or choose **Members** from the mobile page menu.
 2. Pick **Viewer** for reading responses, **Operator** for processing them or **Manager** for editing forms and exporting data. Viewers can read submitted fields.
 3. Choose **Create invite link**, copy it and send it privately to one teammate. Formnyx does not send an invitation email. Anyone with the link can redeem it once within 24 hours. Only a digest is stored, so replace lost links.
 4. The recipient opens the entire link, checks the project and role and creates an account or signs in. They can use Formnyx without a Cloudflare account unless you separately restricted the whole Worker.
-5. Refresh the team list to check who joined. Revoke unused invitations under **Pending invitations**. For an accepted invite, remove the member from **Project team** to end project access.
+5. Use the eight-character link ID to distinguish invitations with the same role. This ID cannot be used to join. Refresh the team list to check who joined. Revoke unused invitations under **Pending invitations**. For an accepted invite, remove the member from **Project team** to end project access.
 
 ## Verify
 
@@ -52,5 +58,5 @@ Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on th
 
 - Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Use a recovery code** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
 - In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
-- Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Search covers 30 days. Exports cover one page at a time and can contain personal data.
+- Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Search covers 30 days. Exports can contain personal data.
 - **Alerts** and **Safety Net** are optional. The [operations guide](../OPERATIONS.md) covers notification setup, the response mirror and encrypted installation snapshots. The snapshot tool pauses intake during capture. Its restore target is an isolated offline SQLite file.
