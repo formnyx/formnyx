@@ -38,10 +38,10 @@ export async function deliver(env: Env, id: string) {
 export async function wakeDeliveries(env: Env, now: number) {
   const [, due] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE deliveries SET state='unknown',updated=?,fence=NULL,lease=NULL WHERE id IN(SELECT id FROM deliveries WHERE state='sending' AND lease<=? ORDER BY lease LIMIT 10) AND ${ready}`,
+      `UPDATE deliveries SET state='unknown',updated=?,fence=NULL,lease=NULL WHERE id IN(SELECT id FROM deliveries WHERE state='sending' AND lease<=? ORDER BY lease LIMIT 50) AND ${ready}`,
     ).bind(now, now),
     env.DB.prepare(
-      `SELECT id FROM deliveries WHERE state='pending' AND due<=? AND ${ready} ORDER BY due LIMIT 10`,
+      `SELECT id FROM deliveries WHERE state='pending' AND due<=? AND ${ready} ORDER BY due LIMIT 50`,
     ).bind(now),
   ]);
   if (due.results.length)

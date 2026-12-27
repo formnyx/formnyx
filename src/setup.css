@@ -1,0 +1,58 @@
+.setup-center .row {
+  flex-wrap: wrap;
+}
+.setup-center details {
+  border-block-start: 1px solid #dce4ef;
+  margin-top: 12px;
+}
+.setup-center summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  padding-block: 14px 4px;
+  flex-wrap: wrap;
+}
+.setup-center summary small {
+  display: block;
+  margin-top: 4px;
+}
+.setup-center .signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 20px;
+  background: #edf2fa;
+  color: #40516d;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.setup-center .signal.ready {
+  color: #085939;
+  background: #dcf8ee;
+}
+.setup-center .signal.error,
+.setup-center .signal.degraded {
+  background: #fff0d9;
+  color: #854009;
+}
+.setup-center details .stack {
+  margin-block: 12px;
+  padding: 16px;
+  background: #f6f9ff;
+  border-radius: 8px;
+  justify-items: start;
+}
+.setup-center summary:after {
+  content: "+";
+  font-size: 18px;
+}
+.setup-center summary span:first-child {
+  flex: 1;
+  min-width: 145px;
+}
+.setup-center details[open] summary:after {
+  content: "−";
+}

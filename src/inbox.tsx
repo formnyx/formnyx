@@ -27,6 +27,8 @@ export function Inbox({
     [status, filter] = useState(""),
     [tag, filterTag] = useState(""),
     [view, setView] = useState("all"),
+    [days, range] = useState("30"),
+    [assignee, assign] = useState(""),
     [search, query] = useState(""),
     [history, navigate] = useState<string[]>([]),
     [form, chooseForm] = useState(""),
@@ -43,6 +45,8 @@ export function Inbox({
       form,
       cursor,
       q: search,
+      days,
+      assignee,
       status,
       tag,
     }).toString();
@@ -128,8 +132,8 @@ export function Inbox({
         <div className="search">
           <Search />
           <input
-            aria-label="Search last 30 days"
-            placeholder="Search last 30 days"
+            aria-label={"Search last " + days + " days"}
+            placeholder={"Search last " + days + " days"}
             value={search}
             onChange={(e) => {
               navigate([]);
@@ -157,6 +161,40 @@ export function Inbox({
             </option>
           ))}
         </select>
+        <select
+          aria-label="Search period"
+          value={days}
+          onChange={(e) => {
+            range(e.target.value);
+            navigate([]);
+          }}
+        >
+          {[30, 90, 365].map((n) => (
+            <option key={n} value={n}>
+              Last {n} days
+            </option>
+          ))}
+        </select>
+        {staff && (
+          <select
+            aria-label="Filter by assignee"
+            value={assignee}
+            onChange={(e) => {
+              assign(e.target.value);
+              navigate([]);
+            }}
+          >
+            <option value="">All assignees</option>
+            <option value="none">Unassigned</option>
+            {members
+              .filter((m) => m.role !== "viewer")
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+        )}
         <select
           aria-label="Filter by status"
           value={status}
@@ -349,7 +387,7 @@ export function Inbox({
           {Object.entries(selected.payload).map(([k, v]) => (
             <div className="answer" key={k}>
               <small>{k}</small>
-              <p>{typeof v === "object" ? JSON.stringify(v) : String(v)}</p>
+              <Answer value={v} />
             </div>
           ))}
           {staff && !selected.deleted && (
@@ -463,5 +501,34 @@ export function Inbox({
         </dialog>
       )}
     </>
+  );
+}
+
+function Answer({ value, depth = 0 }: { value: unknown; depth?: number }) {
+  if (value === null || value === "") return <small>Empty</small>;
+  if (typeof value !== "object") return <p>{String(value)}</p>;
+  if (depth >= 4) return <p>{JSON.stringify(value)}</p>;
+  if (!Object.keys(value).length) return <small>Empty</small>;
+  if (Array.isArray(value))
+    return (
+      <ul>
+        {value.map((item, i) => (
+          <li key={i}>
+            <Answer value={item} depth={depth + 1} />
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <dl>
+      {Object.entries(value).map(([key, item]) => (
+        <div key={key}>
+          <dt>{key}</dt>
+          <dd>
+            <Answer value={item} depth={depth + 1} />
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

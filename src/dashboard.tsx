@@ -1,3 +1,5 @@
+import { Setup } from "./setup";
+import { Gallery } from "./gallery";
 import "./theme.css";
 import { Theme } from "@astryxdesign/core/theme";
 import { neutralTheme } from "@astryxdesign/theme-neutral/built";
@@ -24,16 +26,12 @@ import {
   Plus,
   LogOut,
   BarChart3,
-  FileText,
-  Code2,
-  X,
   ArrowUpRight,
   ShieldCheck,
 } from "lucide-react";
 import {
   api,
   projectRows,
-  templates,
   message,
   date,
   type FormRow,
@@ -71,7 +69,42 @@ function Dashboard({
   const [workspace, createWorkspace] = useState<
     "organization" | "project" | null
   >(null);
-  const [tab, open] = useState("Forms"),
+  const pages = [
+    "Forms",
+    "Analytics",
+    "Inbox",
+    "Account",
+    ...(["owner", "manager"].includes(project.role)
+      ? ["Setup Center", "Members", "Alerts"]
+      : []),
+    ...(me.owner ? ["Safety Net"] : []),
+  ];
+  const slug = (page: string) =>
+    page === "Setup Center" ? "setup" : page.toLowerCase().replace(" ", "-");
+  const current = () =>
+    pages.find((p) => location.pathname === "/app/" + slug(p)) ?? "Forms";
+  function open(page: string) {
+    if (page !== tab) {
+      window.history.pushState(
+        null,
+        "",
+        "/app/" + slug(page) + "?project=" + encodeURIComponent(project.id),
+      );
+      setTab(page);
+    }
+  }
+  useEffect(() => {
+    function back() {
+      setTab(current());
+      edit(undefined);
+    }
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
+  const [tab, setTab] = useState(current),
+    [trends, compare] = useState<
+      { name: string; form: string; current: number; previous: number }[]
+    >([]),
     [rows, forms] = useState<FormRow[]>([]),
     [members, people] = useState<Member[]>([]),
     [editing, edit] = useState<FormDetail>(),
@@ -82,6 +115,7 @@ function Dashboard({
     [pendingInvites, pending] = useState<
       { id: string; role: string; expires: number }[]
     >([]),
+    [older, cursor] = useState<string | null>(null),
     [audit, events] = useState<
       { id: number; name: string; action: string; created: number }[]
     >([]),
@@ -93,6 +127,8 @@ function Dashboard({
     [inviteRole, changeRole] = useState("viewer"),
     [totals, count] = useState<{ status: string; total: number }[]>([]),
     [health, report] = useState<{
+      oldest_due: number | null;
+      oldest_purge: number | null;
       last_cron: number;
       probe_received: number;
       pending: number;
@@ -130,9 +166,15 @@ function Dashboard({
         setLink((current) =>
           active.some((i) => i.id === current?.id) ? current : undefined,
         );
-        events((await api<{ items: typeof audit }>(root + "/audit")).items);
+        const page = await api<{
+          items: typeof audit;
+          nextCursor: string | null;
+        }>(root + "/audit");
+        events(page.items);
+        cursor(page.nextCursor);
       }
-      if (tab === "Analytics")
+      if (tab === "Analytics") {
+        compare((await api<{ items: typeof trends }>(root + "/trends")).items);
         count(
           (
             await api<{ items: { status: string; total: number }[] }>(
@@ -140,6 +182,7 @@ function Dashboard({
             )
           ).items,
         );
+      }
       if (tab === "Safety Net" && me.owner)
         report(await api("/settings/health"));
     });
@@ -183,6 +226,7 @@ function Dashboard({
       ? [
           { name: "Members", icon: Users },
           { name: "Alerts", icon: BellRing },
+          { name: "Setup Center", icon: ShieldCheck },
         ]
       : []),
     ...(me.owner ? [{ name: "Safety Net", icon: Activity }] : []),
@@ -308,6 +352,8 @@ function Dashboard({
                 {
                   (
                     {
+                      "Setup Center":
+                        "Check this project and see how to resolve issues.",
                       Forms: "Create, publish and connect your forms.",
                       Inbox: "Review responses and follow up with your team.",
                       Analytics: "Response activity over the last 30 days.",
@@ -347,6 +393,9 @@ function Dashboard({
               edit={editor}
             />
           )}
+          {tab === "Setup Center" && manager && (
+            <Setup root={root} open={open} owner={me.owner} />
+          )}{" "}
           {tab === "Alerts" && <Notifications root={root} owner={owner} />}
           {tab === "Account" && <Account />}
           {tab === "Inbox" && (
@@ -368,6 +417,23 @@ function Dashboard({
               <p>Excludes spam, tests and trash</p>
               {!busy && !totals.length && (
                 <p>Publish a form to start collecting responses.</p>
+              )}
+              {trends.length > 0 && (
+                <>
+                  <h3>Responses by form</h3>
+                  <p>
+                    Last 30 days compared with the previous 30 days. Counts
+                    exclude tests, trash and spam.
+                  </p>
+                  {trends.map((t) => (
+                    <div className="row" key={t.form}>
+                      <b className="grow">{t.name}</b>
+                      <strong>{t.current}</strong>
+                      <small>Previously {t.previous}</small>
+                    </div>
+                  ))}
+                  <h3>By status</h3>
+                </>
               )}
               {totals.map((t) => (
                 <div className="row" key={t.status}>
@@ -519,6 +585,25 @@ function Dashboard({
                       {date(a.created)}
                     </p>
                   ))}
+                  {older && (
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        run(async () => {
+                          const next = await api<{
+                            items: typeof audit;
+                            nextCursor: string | null;
+                          }>(
+                            root + "/audit?cursor=" + encodeURIComponent(older),
+                          );
+                          events([...audit, ...next.items]);
+                          cursor(next.nextCursor);
+                        })
+                      }
+                    >
+                      Older activity
+                    </button>
+                  )}
                 </details>
               )}
             </div>
@@ -526,6 +611,16 @@ function Dashboard({
           {tab === "Safety Net" && (
             <div className="panel stack">
               <h3>Background processing</h3>
+              {health?.oldest_due &&
+                health.oldest_due < Date.now() - 900000 && (
+                  <p role="alert">
+                    Alert overdue since {date(health.oldest_due)}. Check the
+                    queue consumer.
+                  </p>
+                )}
+              {health?.oldest_purge && (
+                <p>Oldest pending purge · {date(health.oldest_purge)}</p>
+              )}
               {health?.last_cron && Date.now() - health.last_cron > 900000 && (
                 <p className="error">
                   The scheduler has not checked in for over 15 minutes. Inspect
@@ -588,51 +683,21 @@ function Dashboard({
         />
       )}
       {create && (
-        <dialog
-          ref={(el) => {
-            if (el && !el.open) el.showModal();
-          }}
-          onCancel={() => choose(false)}
-        >
-          <div className="row">
-            <h2 className="grow">New form</h2>
-            <button
-              className="icon"
-              aria-label="Close"
-              onClick={() => choose(false)}
-            >
-              <X />
-            </button>
-          </div>
-          <p>
-            Choose a starting point. Your draft stays private until published.
-          </p>
-          <div className="templates">
-            {Object.entries(templates).map(([name, d]) => (
-              <button
-                disabled={busy}
-                key={name}
-                onClick={() =>
-                  run(async () => {
-                    const { id } = await api<{ id: string }>(
-                      root + "/forms",
-                      "POST",
-                      d,
-                    );
-                    await editor(id);
-                  })
-                }
-              >
-                {d.hosted ? <FileText /> : <Code2 />}
-                <b>{name}</b>
-                <small>
-                  {d.hosted ? d.fields.length + " fields" : "Existing website"}
-                </small>
-              </button>
-            ))}
-          </div>
-          {err && <p className="error">{err}</p>}
-        </dialog>
+        <Gallery
+          busy={busy}
+          error={err}
+          close={() => choose(false)}
+          create={(d) =>
+            run(async () => {
+              const { id } = await api<{ id: string }>(
+                root + "/forms",
+                "POST",
+                d,
+              );
+              await editor(id);
+            })
+          }
+        />
       )}
     </div>
   );

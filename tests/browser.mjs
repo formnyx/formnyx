@@ -181,7 +181,13 @@ try {
   await page.getByRole("heading", { name: "Analytics", exact: true }).waitFor();
   await click("Forms");
   await click("New form");
-  await page.getByRole("button", { name: /Contact/ }).click();
+  await capture("templates", true);
+  const gallery = page.getByRole("dialog");
+  await expect(gallery.locator(".template-list button")).toHaveCount(18);
+  await gallery.getByLabel("Search templates").fill("ticket");
+  await expect(gallery.locator(".template-list button")).toHaveCount(1);
+  await gallery.getByLabel("Search templates").fill("");
+  await gallery.getByRole("button", { name: /Contact/ }).click();
   await click("Mobile preview");
   await expect(page.locator(".paper")).toHaveCSS("max-width", "375px");
   await click("Desktop preview");
@@ -363,6 +369,17 @@ try {
   assert.equal((await post("/invitations/accept", { token })).status(), 409);
   const viewer = await (await other.request.get(path + "/me")).json();
   const projectPath = "/projects/" + project;
+  const capPath = path + projectPath + "/capabilities";
+  assert.equal((await other.request.get(capPath)).status(), 404);
+  const capabilities = async () => {
+    const r = await ctx.get(capPath);
+    assert.equal(r.status(), 200);
+    const data = await r.json();
+    assert.equal(data.checks.length, 9);
+    assert.ok(!JSON.stringify(data).includes("@"));
+    return data.checks.find((c) => c.id === "email");
+  };
+  assert.equal((await capabilities()).state, "needs_action");
   assert.equal(
     (await other.request.get(path + projectPath + "/export")).status(),
     404,
@@ -660,6 +677,18 @@ try {
   );
   assert.equal((await request(lockedPath + "/disable", {})).status(), 200);
   assert.deepEqual((await settings()).targets, []);
+  await click("Setup Center");
+  await page.waitForURL((url) => url.pathname === "/app/setup");
+  await page.reload();
+  await page.getByText("Response list query succeeded").waitFor();
+  assert.equal(await page.locator(".setup-center details").count(), 9);
+  await page.getByText("Email alerts", { exact: true }).first().click();
+  await page.getByText(/Re-check reads activity/).waitFor();
+  await click("Re-check");
+  await capture("setup-center", true);
+  await click("Analytics");
+  await page.goBack();
+  await page.getByText("Response list query succeeded").waitFor();
   await click("Alerts");
   await page.getByRole("button", { name: "Amazon SES" }).waitFor();
   await capture("providers", true);
@@ -700,8 +729,11 @@ try {
     409,
   );
   await page.getByLabel("Verification code").fill(code);
+  assert.equal((await capabilities()).state, "needs_action");
   await click("Verify and enable");
   await page.getByText("Active", { exact: true }).waitFor();
+  assert.equal((await capabilities()).state, "ready");
+  console.log("Setup Center permissions, deep link and email evidence passed");
   assert.equal((await request(mail + "/enable", { code })).status(), 409);
   assert.equal(
     (await request("/forms/" + form.id + "/test-submissions", data)).status(),
@@ -939,6 +971,41 @@ try {
       "23-row filtered CSV and JSON, previous page, older forms and invitation revocation passed",
     );
   }
+  await click("Forms");
+  await click("New form");
+  await gallery.getByRole("button", { name: /Bug report/ }).click();
+  await click("Settings");
+  await page.getByLabel("Form title").fill("QA bug intake");
+  await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
+  await click("Publish");
+  const bugLink = await page
+    .getByLabel("Hosted link", { exact: true })
+    .inputValue();
+  const visitor = await browser.newPage();
+  await visitor.goto(bugLink);
+  await visitor.getByLabel("What went wrong?").fill("QA");
+  await visitor.getByLabel("Steps to reproduce").fill("Synthetic steps");
+  await visitor.getByLabel("What did you expect?").fill("Synthetic result");
+  await visitor.getByRole("button", { name: "Report bug" }).click();
+  await visitor.getByText("Thank you", { exact: false }).first().waitFor();
+  await visitor.close();
+  const exported = page.waitForEvent("download");
+  await click("Download template");
+  const file = await (await exported).path();
+  await click("Forms");
+  await click("New form");
+  await gallery.getByLabel("Import template").setInputFiles({
+    name: "blueprint.json",
+    mimeType: "application/json",
+    buffer: readFileSync(file),
+  });
+  await gallery.getByText("QA bug intake", { exact: true }).waitFor();
+  await click("Import as draft");
+  await click("Settings");
+  await expect(page.getByLabel("Form title")).toHaveValue("QA bug intake");
+  console.log(
+    "Template gallery, publishing, visitor submission and portable import passed",
+  );
   const second = await browser.newContext();
   const accountCall = (uri, data) =>
     second.request.post(path + uri, { headers, data });

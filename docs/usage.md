@@ -8,7 +8,7 @@ In **Forms**, filter all project forms by name and status. In Studio, switch the
 
 ## Collect a response
 
-1. Choose **New form** and select a template. For existing websites, choose **Endpoint** and use your own named fields.
+1. Choose **New form** and select a [template](templates.md). For existing websites, choose **Endpoint** and use your own named fields.
 2. Edit labels and keys, reorder fields and choose validation and sharing in Settings. Wait for the draft to save and select Publish.
 3. Use Test for a staff-only record without automation. Share the hosted page or copy the POST URL. Real requests to a public URL are live records.
 4. Open Inbox. Review fields, mark read, assign, comment, change status or move an item to trash. A manager can restore a response for 30 days.
@@ -58,5 +58,8 @@ Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on th
 
 - Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Use a recovery code** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
 - In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
-- Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Search covers 30 days. Exports can contain personal data.
+- Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Text search covers 30 days by default. Choose 90 or 365 days to look further back. The date selector applies only when you enter text. Staff can filter by assignee or find unassigned work. Exports can contain personal data.
 - **Alerts** and **Safety Net** are optional. The [operations guide](../OPERATIONS.md) covers notification setup, the response mirror and encrypted installation snapshots. The snapshot tool pauses intake during capture. Its restore target is an isolated offline SQLite file.
+
+- **Analytics** compares responses per form over two consecutive 30-day windows. Counts exclude tests, trash and spam. Status counts reflect the current status of responses created in the last 30 days.
+- **[Setup Center](setup-center.md)** shows current evidence for project managers and owners. Bookmark a dashboard page to reopen it in the same project. Access still requires membership.

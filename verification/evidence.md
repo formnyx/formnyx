@@ -100,3 +100,12 @@ Reproduce the local suites using the [README](../README.md). Provider tests send
 | Cloudflare disposable Worker | Root, readiness, secret-backed claim, authenticated project, create/publish, hosted link, 201 then 200 for same key, single record in inbox and logout | PASS |
 
 These runs use disposable data. Direct Wrangler provisioning does not establish button provisioning or successful upgrades. No load or failure-injection run against a customer installation. See [todo](../todo.md) for outstanding gates. No public release sign-off.
+
+## 27 December 2026 · Local release candidate
+
+Ran `npm run verify` in an isolated Windows working copy with `BROWSER_CHANNEL=chrome`, local D1 and Queues, simulated native email and mocked Resend requests. The test copy excluded the SES sending and UI exercises. No production data or real recipients were used.
+
+- 39 Node tests passed, including schema and round-trip checks for all 18 starting points, private binding exclusion, native provider error guidance and upgrade readiness. The readiness test initially failed with migration 0012 missing. After updating the schema probe it correctly refused readiness until the migration was applied.
+- TypeScript, production build, Wrangler dry run and five Python recovery tests passed, including archive encryption and rejection of an incorrect key.
+- Chrome passed the site at five widths and the application suite. This included a direct Setup Center reload, back navigation, viewer denial, status before and after simulated mailbox verification, mobile overflow checks, invitation revocation, no-JavaScript submission, 20 concurrent retries, cross-origin receipts, 23-row filtered exports, template publication, visitor submission, template import and account recovery.
+- This run does not establish real provider delivery, production performance, accessibility conformance or a clean hosted deployment. The current release gates are in [the checklist](../todo.md).

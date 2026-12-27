@@ -1,0 +1,65 @@
+dialog.gallery:not(:has(.modal-body)) {
+  width: min(910px, 95vw);
+  padding: clamp(16px, 3vw, 32px);
+}
+.gallery .search {
+  flex: 1;
+  min-width: min(210px, 100%);
+}
+.gallery .import-template {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.import-template:focus-within {
+  outline: 2px solid var(--accent);
+}
+.import-template input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.template-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(236px, 100%), 1fr));
+  gap: 12px;
+}
+.template-list button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: 18px;
+  height: auto;
+  gap: 10px;
+  border-radius: 12px;
+}
+.template-list button:hover,
+.template-list button:focus-visible {
+  border-color: var(--accent);
+  background: #f4f8ff;
+}
+.gallery svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.template-list small {
+  font-weight: 400;
+  line-height: 1.5;
+}
+.template-count {
+  margin-top: auto;
+  color: var(--accent);
+  font-size: 12px;
+}

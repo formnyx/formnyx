@@ -88,3 +88,13 @@ Follow in order. Mark work complete only after recording the test and result in 
 
 - [ ] E13 · Cloudflare R2 attachments only after G10, plus blueprints, handover and advanced Studio as needed.
 - [ ] E14 · Evaluate workflows, realtime, semantic search, SDK and partitioning against measured demand.
+
+## Release review · Setup Center and templates
+
+- [x] Add 17 hosted templates, an HTML endpoint starter and portable draft import and export.
+- [x] Show project-scoped scheduler, queue, inbox query and email evidence. Keep unsupported services visibly unavailable.
+- [ ] Verify a fresh Free deployment, scheduler and queue recovery, live native mail with a configured domain, and measured time to first response.
+- [ ] Exercise large migrations and recovery under load. Resolve the intake pause during snapshots before promising uninterrupted recovery.
+- [ ] Implement optional file storage, AI opt-in and budgets, push acknowledgments, challenge verification and automatic encrypted backups. Test each before enabling it.
+- [ ] Verify accessibility, localization, RTL, dark theme, CPU and bundle budgets. Exercise permission changes and provider regressions on an isolated deployment.
+- [ ] Review remaining enterprise requirements including identity federation, audit export, retention controls and documented support commitments before making enterprise claims.

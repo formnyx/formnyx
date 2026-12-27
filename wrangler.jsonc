@@ -16,6 +16,7 @@
       "/healthz",
       "/thanks",
       "/app",
+      "/app/*",
       "/setup",
       "/login",
       "/invite",

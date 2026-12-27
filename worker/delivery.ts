@@ -35,7 +35,17 @@ function log(c: C, action: string, id: string) {
   );
 }
 api.get(base, async (c) => {
-  const [check, targets, history] = await c.env.DB.batch([
+  const cursor = c.req.query("cursor");
+  const after = cursor
+    ? z
+        .tuple([
+          z.coerce.number().int().nonnegative().safe(),
+          z.string().regex(/^[0-9a-f]{32}$/),
+        ])
+        .parse(cursor.split("."))
+    : null;
+  const issues = c.req.query("issues") === "1";
+  const [check, targets, history, unresolved] = await c.env.DB.batch([
     sql(
       c,
       `SELECT id FROM projects WHERE id=? AND ${allowed("projects.id")}`,
@@ -48,7 +58,13 @@ api.get(base, async (c) => {
     ),
     sql(
       c,
-      `SELECT d.id,t.channel,d.state,d.updated,d.attempts,t.state='active' AS active FROM deliveries d JOIN destinations t ON t.id=d.destination WHERE d.project=? AND ${allowed("d.project")} ORDER BY updated DESC LIMIT 25`,
+      `SELECT d.id,t.channel,d.state,d.updated,d.attempts,t.state='active' AS active FROM deliveries d JOIN destinations t ON t.id=d.destination WHERE d.project=? AND ${allowed("d.project")} ${issues ? "AND d.state IN ('failed','unknown')" : ""} ${after ? "AND (d.updated,d.id)<(?,?)" : ""} ORDER BY d.updated DESC,d.id DESC LIMIT 26`,
+      ...scope(c),
+      ...(after ?? []),
+    ),
+    sql(
+      c,
+      `SELECT count(*) AS total FROM deliveries d WHERE d.project=? AND ${allowed("d.project")} AND d.state IN ('failed','unknown')`,
       ...scope(c),
     ),
   ]);
@@ -82,7 +98,14 @@ api.get(base, async (c) => {
         }
       }),
     ),
-    history: history.results,
+    history: history.results.slice(0, 25),
+    unresolved: (unresolved.results[0] as { total: number }).total,
+    nextCursor:
+      history.results.length > 25
+        ? (history.results[24] as { updated: number }).updated +
+          "." +
+          (history.results[24] as { id: string }).id
+        : null,
   });
 });
 api.post(base, async (c) => {
@@ -163,6 +186,7 @@ api.post(base + "/:id/test", async (c) => {
     target.channel === "email"
       ? crypto.randomUUID().slice(0, 8).toUpperCase()
       : undefined;
+  let reason: string | undefined;
   const outcome = await notify(
     c.env,
     c.get("instance"),
@@ -170,6 +194,9 @@ api.post(base + "/:id/test", async (c) => {
     true,
     uuid(),
     code,
+    (value) => {
+      reason = value;
+    },
   );
   const proof =
     code && outcome === "accepted" ? await hash(id + "/" + code) : null;
@@ -197,7 +224,7 @@ api.post(base + "/:id/test", async (c) => {
       : []),
   ]);
   changed(r);
-  return c.json({ outcome });
+  return c.json({ outcome, reason });
 });
 api.post(base + "/:id/:action", async (c) => {
   fresh(c);

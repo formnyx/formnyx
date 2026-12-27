@@ -457,6 +457,13 @@ function App() {
       user((await res.json()) as Me);
     })().catch((e) => fail(message(e)));
   }, []);
+  useEffect(() => {
+    function restoreProject() {
+      pick(new URLSearchParams(location.search).get("project"));
+    }
+    window.addEventListener("popstate", restoreProject);
+    return () => window.removeEventListener("popstate", restoreProject);
+  }, []);
   if (problem)
     return (
       <div className="empty">
@@ -492,7 +499,19 @@ function App() {
           </div>
         }
       >
-        <Dashboard key={p.id} me={me} project={p} switchTo={pick} />
+        <Dashboard
+          key={p.id}
+          me={me}
+          project={p}
+          switchTo={(id) => {
+            history.replaceState(
+              null,
+              "",
+              "/app?project=" + encodeURIComponent(id),
+            );
+            pick(id);
+          }}
+        />
       </Suspense>
     );
   }

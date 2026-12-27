@@ -1,3 +1,4 @@
+import { emailGuides } from "../shared/email-guides.ts";
 import { AwsClient } from "aws4fetch";
 import { z } from "zod";
 import { regions } from "../shared/email.ts";
@@ -80,6 +81,7 @@ export async function sendEmail(
   text: string,
   test: boolean,
   deliveryId: string,
+  report?: (code: string) => void,
 ): Promise<Outcome> {
   const { from, to } = c;
   const subject = test
@@ -106,7 +108,13 @@ export async function sendEmail(
       return nonempty(response?.messageId) ? "accepted" : "unknown";
     } catch (e) {
       const code = (e as { code?: string })?.code || "";
-      return /^E_(SENDER_|RECIPIENT_|FIELD_|EMAIL_SENDING_NOT_READY)/.test(code)
+      if (typeof code === "string" && Object.hasOwn(emailGuides, code))
+        report?.(code);
+      if (code === "E_RATE_LIMIT_EXCEEDED") return "limited";
+      if (code === "E_EMAIL_SENDING_NOT_READY") return "limited";
+      return /^E_(VALIDATION_ERROR|ACCOUNT_SUSPENDED|SENDER_|RECIPIENT_|FIELD_|EMAIL_SENDING_NOT_READY)/.test(
+        code,
+      )
         ? "failed"
         : "unknown";
     } finally {

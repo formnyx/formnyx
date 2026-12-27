@@ -1,3 +1,4 @@
+import { blueprint } from "../shared/templates";
 import { Button } from "@astryxdesign/core/Button";
 import {
   Monitor,
@@ -91,13 +92,19 @@ export default function Studio({
     [err, error] = useState(""),
     [busy, wait] = useState(false),
     [tab, open] = useState("Build");
+  const [older, cursor] = useState<string | null>(null);
   const [history, versions] = useState<
     { id: string; created: number; config: string }[]
   >([]);
   useEffect(() => {
     if (tab === "History")
-      api<{ items: typeof history }>("/forms/" + form.id + "/versions")
-        .then((r) => versions(r.items))
+      api<{ items: typeof history; nextCursor: string | null }>(
+        "/forms/" + form.id + "/versions",
+      )
+        .then((page) => {
+          versions(page.items);
+          cursor(page.nextCursor);
+        })
         .catch((e) => error(message(e)));
   }, [tab, form.id]);
   const [conflict, block] = useState(false);
@@ -462,6 +469,7 @@ export default function Studio({
               {history.map((h) => (
                 <div key={h.id} className="panel stack">
                   <b>{JSON.parse(h.config).name}</b>
+                  <small>{changes(JSON.parse(h.config), d)}</small>
                   <small>
                     {new Date(h.created).toLocaleString()}{" "}
                     {form.version === h.id ? "· Current" : ""}
@@ -481,11 +489,62 @@ export default function Studio({
                   </button>
                 </div>
               ))}
+              {older && (
+                <button
+                  disabled={busy}
+                  onClick={async () => {
+                    try {
+                      const page = await api<{
+                        items: typeof history;
+                        nextCursor: string | null;
+                      }>(
+                        "/forms/" +
+                          form.id +
+                          "/versions?cursor=" +
+                          encodeURIComponent(older),
+                      );
+                      versions([...history, ...page.items]);
+                      cursor(page.nextCursor);
+                    } catch (e) {
+                      error(message(e));
+                    }
+                  }}
+                >
+                  Older versions
+                </button>
+              )}
             </div>
           )}
           {tab === "Share" && (
             <div className="stack">
               <h3>Share form</h3>
+              <button
+                disabled={busy || dirty || conflict}
+                onClick={() => {
+                  try {
+                    const file = new Blob(
+                      [JSON.stringify(blueprint(d), null, 2)],
+                      { type: "application/json" },
+                    );
+                    const a = document.createElement("a");
+                    a.href = URL.createObjectURL(file);
+                    a.download = "formnyx-template.json";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+                  } catch {
+                    error(
+                      "Check the draft fields before exporting a template.",
+                    );
+                  }
+                }}
+              >
+                Download template
+              </button>
+              <small>
+                Includes draft text, fields and rules. Review for private
+                content before sharing. Responses, allowed origins and team
+                assignments are excluded.
+              </small>
               {!form.live ? (
                 <p>Publish your form to start collecting responses.</p>
               ) : (
@@ -641,4 +700,32 @@ export default function Studio({
       </div>
     </main>
   );
+}
+
+function changes(previous: Config, draft: Config) {
+  const old = new Map(previous.fields.map((f) => [f.key, f])),
+    added = [],
+    removed = [],
+    edited = [];
+  for (const field of draft.fields) {
+    if (!old.has(field.key)) added.push(field.label);
+    else if (JSON.stringify(old.get(field.key)) !== JSON.stringify(field))
+      edited.push(field.label);
+    old.delete(field.key);
+  }
+  for (const field of old.values()) removed.push(field.label);
+  const summary = [
+    added.length && "Added " + added.join(", "),
+    removed.length && "Removed " + removed.join(", "),
+    edited.length && "Edited " + edited.join(", "),
+  ].filter(Boolean);
+  const { fields: a, ...before } = previous,
+    { fields: b, ...now } = draft;
+  if (JSON.stringify(before) !== JSON.stringify(now))
+    summary.push("Settings changed");
+  if (!summary.length && a.some((f, i) => f.key !== b[i]?.key))
+    summary.push("Field order changed");
+  return summary.length
+    ? "Current draft · " + summary.join(" · ")
+    : "Matches the current draft";
 }

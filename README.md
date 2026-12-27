@@ -33,7 +33,9 @@ Checked 23 December 2026. Provider plans can change. [Compare features and migra
 
 ## What you can do
 
-- Build from a template, preview desktop and mobile layouts, publish a version and restore an earlier draft.
+- [Browse 17 hosted templates](docs/templates.md) or connect an existing HTML form. Preview mobile layouts and share reusable templates across projects.
+- Open [Setup Center](docs/setup-center.md) to check background jobs and mailbox verification without sending test messages.
+- Compare a published version with your current draft before restoring it.
 - Use a hosted page, iframe, HTML POST or JSON API. Retry the same submission with its original idempotency key.
 - Share an inbox with your team. Assign responses, add private notes, apply rules, filter tags and export CSV or JSON.
 - Get alerts through Amazon SES, Cloudflare Email or Resend. Verify a mailbox and track delivery for each project.

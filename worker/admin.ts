@@ -161,14 +161,26 @@ api.delete("/projects/:p/invitations/:id", async (c) => {
   changed(r);
   return c.json({ ok: true });
 });
-api.get("/projects/:p/audit", (c) =>
-  items(
+api.get("/projects/:p/audit", async (c) => {
+  const before = z.coerce
+    .number()
+    .int()
+    .positive()
+    .safe()
+    .optional()
+    .parse(c.req.query("cursor"));
+  const { results } = await sql(
     c,
-    `SELECT a.id,a.action,a.created,u.name FROM audit a LEFT JOIN user u ON a.actor=u.id WHERE a.project=? AND ${allowed("a.project", roles)} ORDER BY a.created DESC LIMIT 30`,
+    `SELECT a.id,a.action,a.actor,a.target,a.created,u.name FROM audit a LEFT JOIN user u ON a.actor=u.id WHERE a.project=? AND ${allowed("a.project", roles)} AND a.id<? ORDER BY a.id DESC LIMIT 31`,
     c.req.param("p"),
     who(c),
-  ),
-);
+    before ?? Number.MAX_SAFE_INTEGER,
+  ).all<{ id: number }>();
+  return c.json({
+    items: results.slice(0, 30),
+    nextCursor: results.length > 30 ? String(results[29].id) : null,
+  });
+});
 api.delete("/projects/:p/members/:id", async (c) => {
   fresh(c);
   changed(
@@ -232,14 +244,26 @@ api.patch("/forms/:id", async (c) => {
   );
   return c.json({ rev: rev + 1 });
 });
-api.get("/forms/:id/versions", (c) =>
-  items(
+api.get("/forms/:id/versions", async (c) => {
+  const value = c.req.query("cursor");
+  const cursor = value
+    ? z
+        .tuple([z.coerce.number().int().nonnegative().safe(), z.uuid()])
+        .parse(value.split("."))
+    : null;
+  const { results } = await sql(
     c,
-    `SELECT v.* FROM versions v JOIN forms f ON v.form=f.id WHERE f.id=? AND ${manager("f.project")} ORDER BY v.created DESC LIMIT 50`,
+    `SELECT v.* FROM versions v JOIN forms f ON v.form=f.id WHERE f.id=? AND ${manager("f.project")} ${cursor ? "AND (v.created,v.id)<(?,?)" : ""} ORDER BY v.created DESC,v.id DESC LIMIT 11`,
     c.req.param("id"),
     who(c),
-  ),
-);
+    ...(cursor ?? []),
+  ).all<{ id: string; created: number }>();
+  return c.json({
+    items: results.slice(0, 10),
+    nextCursor:
+      results.length > 10 ? results[9].created + "." + results[9].id : null,
+  });
+});
 api.post("/forms/:id/publish", async (c) => {
   const id = c.req.param("id"),
     version = uuid(),
@@ -356,9 +380,22 @@ async function inbox(c: C, download = false) {
     values.push(q.form);
   }
   if (q.view === "unread") clauses.push("s.unread=1");
+  if (q.assignee) {
+    clauses.push(allowed("s.project", staff));
+    values.push(who(c));
+    if (q.assignee === "none") clauses.push("s.assignee IS NULL");
+    else {
+      clauses.push("s.assignee=?");
+      values.push(z.string().max(128).parse(q.assignee));
+    }
+  }
   if (q.q) {
     clauses.push("s.created>=? AND instr(lower(s.payload),lower(?))>0");
-    values.push(Date.now() - 30 * 86400000, z.string().max(80).parse(q.q));
+    const days = z.enum(["30", "90", "365"]).parse(q.days || "30");
+    values.push(
+      Date.now() - Number(days) * 86400000,
+      z.string().max(80).parse(q.q),
+    );
   }
   if (q.cursor) {
     const [stamp, id] = q.cursor.split(".");
@@ -533,12 +570,25 @@ api.get("/projects/:p/analytics", (c) =>
     Date.now() - 30 * 86400000,
   ),
 );
+api.get("/projects/:p/trends", (c) => {
+  const now = Date.now(),
+    period = 30 * 86400000;
+  return items(
+    c,
+    `SELECT f.name,s.form,sum(s.created>=?) AS current,sum(s.created<?) AS previous FROM submissions s JOIN forms f ON f.id=s.form WHERE s.project=? AND ${allowed("s.project", all)} AND s.test=0 AND s.deleted IS NULL AND s.status!='spam' AND s.created>=? GROUP BY s.form ORDER BY current DESC,s.form`,
+    now - period,
+    now - period,
+    c.req.param("p"),
+    who(c),
+    now - 2 * period,
+  );
+});
 api.get("/settings/health", async (c) => {
   if (c.get("owner") !== who(c)) throw new Problem(403, "FORBIDDEN");
   return c.json(
     await sql(
       c,
-      "SELECT last_cron,probe_received,(SELECT count(*) FROM events WHERE state='pending') AS pending,(SELECT count(*) FROM deliveries WHERE state='unknown') AS ambiguous,(SELECT count(*) FROM deliveries WHERE state='failed') AS failed,(SELECT count(*) FROM submissions WHERE purge_after>unixepoch()*1000) AS trash,(SELECT count(*) FROM submissions WHERE purge_after<=unixepoch()*1000) AS expired,(SELECT created FROM audit WHERE action='kit_end' ORDER BY id DESC LIMIT 1) AS last_kit FROM installation",
+      "SELECT last_cron,probe_received,(SELECT min(due) FROM deliveries WHERE state='pending') AS oldest_due,(SELECT min(purge_after) FROM submissions WHERE purge_after<=unixepoch()*1000) AS oldest_purge,(SELECT count(*) FROM events WHERE state='pending') AS pending,(SELECT count(*) FROM deliveries WHERE state='unknown') AS ambiguous,(SELECT count(*) FROM deliveries WHERE state='failed') AS failed,(SELECT count(*) FROM submissions WHERE purge_after>unixepoch()*1000) AS trash,(SELECT count(*) FROM submissions WHERE purge_after<=unixepoch()*1000) AS expired,(SELECT created FROM audit WHERE action='kit_end' ORDER BY id DESC LIMIT 1) AS last_kit FROM installation",
     ).first(),
   );
 });

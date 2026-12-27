@@ -4,6 +4,7 @@ import { machine } from "./vault";
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { api } from "./admin";
+import "./capabilities";
 import { checkInstallation } from "./identity";
 import { publicApp } from "./public";
 import { Problem, uuid, ready, type Runtime } from "./core";
@@ -69,7 +70,14 @@ app.route("/api/v1/kit", kit);
 app.route("/api/v1/vault", machine);
 app.route("/api/v1", api);
 app.route("/", publicApp);
-for (const path of ["/app", "/setup", "/login", "/invite", "/recover"])
+for (const path of [
+  "/app",
+  "/app/:page",
+  "/setup",
+  "/login",
+  "/invite",
+  "/recover",
+])
   app.get(path, (c) => c.env.ASSETS.fetch(new URL("/", c.req.url)));
 app.notFound((c) =>
   c.json(
@@ -118,19 +126,22 @@ export default {
   async scheduled(_, env) {
     await finishKit(env);
     const now = Date.now();
-    const [r] = await env.DB.batch([
-      env.DB.prepare(
-        `UPDATE installation SET last_cron=? WHERE maintenance=0`,
-      ).bind(now),
+    if (
+      !(await env.DB.prepare(
+        "SELECT 1 FROM installation WHERE maintenance=0",
+      ).first())
+    )
+      return;
+    await env.DB.batch([
       env.DB.prepare("DELETE FROM formnyx_setup WHERE expires_at<=?").bind(now),
       env.DB.prepare(
-        `DELETE FROM dedupe WHERE rowid IN (SELECT rowid FROM dedupe WHERE expires<=? ORDER BY expires LIMIT 25) AND ${ready}`,
+        `DELETE FROM dedupe WHERE rowid IN (SELECT rowid FROM dedupe WHERE expires<=? ORDER BY expires LIMIT 250) AND ${ready}`,
       ).bind(now),
       env.DB.prepare(
-        `DELETE FROM submissions WHERE id IN (SELECT id FROM submissions WHERE purge_after<=? ORDER BY purge_after LIMIT 10) AND ${ready}`,
+        `DELETE FROM submissions WHERE id IN (SELECT id FROM submissions WHERE purge_after<=? ORDER BY purge_after LIMIT 100) AND ${ready}`,
       ).bind(now),
     ]);
-    if (!r.meta.changes) return;
+
     await env.DB.prepare(
       `UPDATE destinations SET state='draft' WHERE id IN(SELECT id FROM destinations WHERE state='testing' AND coalesce(tested,created)<? LIMIT 10) AND ${ready}`,
     )
@@ -146,7 +157,7 @@ export default {
       ),
     ]);
     const due = await env.DB.prepare(
-      "SELECT id FROM events WHERE state='pending' AND due<=? ORDER BY due LIMIT 10",
+      "SELECT id FROM events WHERE state='pending' AND due<=? ORDER BY due LIMIT 50",
     )
       .bind(now)
       .all<{ id: string }>();
@@ -156,10 +167,15 @@ export default {
       );
     await wakeDeliveries(env, now);
     const probe = await env.DB.prepare(
-      "UPDATE installation SET probe_sent=? WHERE probe_received IS NULL AND (probe_sent IS NULL OR probe_sent<?) AND maintenance=0",
+      "UPDATE installation SET probe_sent=? WHERE (probe_sent IS NULL OR probe_sent<?) AND maintenance=0",
     )
       .bind(now, now - 900000)
       .run();
     if (probe.meta.changes) await env.JOBS.send({ v: 1, eventId: "probe" });
+    await env.DB.prepare(
+      "UPDATE installation SET last_cron=? WHERE maintenance=0",
+    )
+      .bind(Date.now())
+      .run();
   },
 } satisfies ExportedHandler<Env>;

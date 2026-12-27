@@ -1,3 +1,4 @@
+import { emailGuides } from "../shared/email-guides";
 import { Button } from "@astryxdesign/core/Button";
 import { Cloud, Send, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -21,6 +22,8 @@ type Target = {
   tested?: number;
 };
 type Status = {
+  unresolved: number;
+  nextCursor: string | null;
   available: { configured: boolean; native: boolean; slack: boolean };
   targets: Target[];
   history: {
@@ -36,7 +39,7 @@ const instructions = {
   cloudflare:
     "Onboard your sending domain and verify the recipient on Free. Use an API token scoped to email sending for this account.",
   native:
-    "Uses the Worker’s email binding. Use a sender on your configured domain and a verified recipient on Free.",
+    "No API key needed. Uses the Worker’s email binding. Use a sender on your configured domain and a verified recipient on Free.",
   ses: "Use a verified sender and a dedicated IAM key with ses:SendEmail access in the selected region. In the SES sandbox the recipient must also be verified.",
   resend:
     "Verify your sender domain, then create a sending-only API key restricted to that domain.",
@@ -70,8 +73,28 @@ export function Notifications({
   const [error, fail] = useState("");
   const email = data?.targets.find((x) => x.channel === "email");
   const slack = data?.targets.find((x) => x.channel === "slack");
-  async function load() {
-    show(await api<Status>(path));
+  const [issues, filter] = useState(false);
+  async function load(only = issues, cursor = "") {
+    const next = await api<Status>(
+      path +
+        "?issues=" +
+        Number(only) +
+        "&cursor=" +
+        encodeURIComponent(cursor),
+    );
+    filter(only);
+    show(next);
+  }
+  async function browse(only: boolean, cursor = "") {
+    wait(true);
+    fail("");
+    try {
+      await load(only, cursor);
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      wait(false);
+    }
   }
   useEffect(() => {
     load().catch((e) => fail(message(e)));
@@ -82,12 +105,14 @@ export function Notifications({
     say("");
     fail("");
     try {
-      const result = await api<{ outcome?: keyof typeof outcomes }>(
-        path + route,
-        "POST",
-        input,
-      );
-      if (result.outcome) say(outcomes[result.outcome]);
+      const result = await api<{
+        reason?: keyof typeof emailGuides;
+        outcome?: keyof typeof outcomes;
+      }>(path + route, "POST", input);
+      if (result.outcome)
+        say(
+          result.reason ? emailGuides[result.reason] : outcomes[result.outcome],
+        );
       await load();
     } catch (e) {
       fail(message(e));
@@ -476,10 +501,7 @@ export function Notifications({
         <div className="row">
           <BellRing />
           <h3 className="grow">Recent deliveries</h3>
-          <button
-            disabled={busy}
-            onClick={() => load().catch((e) => fail(message(e)))}
-          >
+          <button disabled={busy} onClick={() => browse(issues)}>
             <RefreshCw />
             Refresh
           </button>
@@ -489,6 +511,27 @@ export function Notifications({
           missed jobs. Accepted means the provider took the request. Check
           unknown outcomes with the provider.
         </p>
+        {data && (
+          <div className="row">
+            <button
+              disabled={busy}
+              aria-pressed={issues}
+              onClick={() => browse(!issues)}
+            >
+              {issues
+                ? "Show all deliveries"
+                : "Needs review (" + data.unresolved + ")"}
+            </button>
+            {data.nextCursor && (
+              <button
+                disabled={busy}
+                onClick={() => browse(issues, data.nextCursor!)}
+              >
+                Older deliveries
+              </button>
+            )}
+          </div>
+        )}
         {data?.history.length === 0 && <small>No alerts yet.</small>}
         {data?.history.map((d) => (
           <div className="row alert-actions" key={d.id}>
