@@ -44,8 +44,51 @@ function wrangler(config) {
   };
 }
 
-export function deploy(run, databaseId) {
-  run(["d1", "migrations", "apply", "DB", "--remote"]);
+const markerPrefix = "FORMNYX_RESOURCES_";
+
+// Remember generated bindings across clean Workers Builds checkouts. Only public
+// resource identifiers appear in the marker name. Never read a secret value.
+export function isolate(run, config, save, marker) {
+  let suffix, id;
+  if (marker) {
+    const match = /^FORMNYX_RESOURCES_([a-f0-9]{12})_([a-f0-9]{32})$/.exec(
+      marker,
+    );
+    if (!match)
+      throw Error("Invalid Formnyx resource marker. Check Worker secrets.");
+    suffix = match[1];
+    id = match[2].replace(
+      /^(.{8})(.{4})(.{4})(.{4})(.{12})$/,
+      "$1-$2-$3-$4-$5",
+    );
+  } else suffix = randomBytes(6).toString("hex");
+  const base = config.name.slice(0, 40) + "-" + suffix;
+  const name = base + "-db",
+    queue = base + "-jobs";
+  const db = config.d1_databases.find((d) => d.binding === "DB");
+  const jobs = config.queues.producers.find((p) => p.binding === "JOBS");
+  const consumer = config.queues.consumers.find((c) => c.queue === jobs.queue);
+  if (!db || !consumer) throw Error("Missing DB or JOBS configuration");
+  if (!marker) {
+    run(["d1", "create", name, "--no-update-config"]);
+    id = run(["d1", "list", "--json"], true).find(
+      (row) => row.name === name,
+    )?.uuid;
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id))
+      throw Error("Cannot verify new D1 database " + name);
+    run(["queues", "create", queue]);
+    marker = markerPrefix + suffix + "_" + id.replaceAll("-", "");
+  }
+  db.database_id = id;
+  db.database_name = name;
+  jobs.queue = consumer.queue = queue;
+  save(config);
+  console.log("Using dedicated D1 " + name + " and queue " + queue);
+  return { id, marker };
+}
+
+export function deploy(run, databaseId, resources) {
+  let marker;
   function hasMaster() {
     const bindings = run(["secret", "list", "--format", "json"], true);
     if (
@@ -55,18 +98,69 @@ export function deploy(run, databaseId) {
       throw Error(
         "Cannot verify Worker secrets. Stopping without changes to keys.",
       );
-    if (bindings.some((b) => b.name === "APP_MASTER_KEY")) return true;
+    const markers = bindings.filter((b) => b.name.startsWith(markerPrefix));
+    if (markers.length > 1) throw Error("Ambiguous Formnyx resource markers");
+    if (bindings.some((b) => b.name === "APP_MASTER_KEY")) {
+      if (markers.length) databaseId = resources.select(markers[0].name).id;
+      return true;
+    }
     if (bindings.length)
       throw Error(
         "Existing Worker has secrets but no APP_MASTER_KEY. Check the target and restore the original key.",
       );
     return false;
   }
-  const publish = ["deploy", "--keep-vars"];
-  // Public resource identifier for the Cloudflare Studio shortcut. Never pass
-  // an API token, an account identifier or a private setup link to the client.
-  if (databaseId) publish.push("--var", "FORMNYX_D1_ID:" + databaseId);
-  if (hasMaster()) return run(publish);
+  function publish() {
+    const args = ["deploy", "--keep-vars"];
+    if (databaseId) args.push("--var", "FORMNYX_D1_ID:" + databaseId);
+    return args;
+  }
+  function inspect(sql) {
+    const [response] = run(
+      ["d1", "execute", "DB", "--remote", "--json", "--command", sql],
+      true,
+    );
+    if (response?.success !== true || response.results?.length !== 1)
+      throw Error("Cannot verify D1. Check the DB binding and permissions.");
+    return response.results[0];
+  }
+  const existing = hasMaster();
+  if (!existing) {
+    const schema = inspect(
+      "SELECT count(*) AS tables_found, count(CASE WHEN name='installation' THEN 1 END) AS installed FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name!='d1_migrations'",
+    );
+    const conflict =
+      "D1 already in use. Choose Create new for DB and JOBS or restore the original master key for an existing installation.";
+    if (schema.tables_found !== 0) {
+      if (schema.installed !== 1) throw Error(conflict);
+      const state = inspect(
+        "SELECT owner IS NOT NULL AS claimed, origin, key_check IS NOT NULL AS keyed, maintenance FROM installation WHERE id=1",
+      );
+      if (state.claimed || state.keyed || state.maintenance) {
+        // Only split when the recorded Cloudflare hostname proves this is a
+        // different Worker. A lost master key must never silently reset a site.
+        const owner =
+          /^https:\/\/([a-z0-9-]+)\.[a-z0-9-]+\.workers\.dev$/i.exec(
+            state.origin,
+          );
+        if (
+          !resources ||
+          !state.claimed ||
+          !owner ||
+          owner[1].toLowerCase() === resources.name.toLowerCase()
+        )
+          throw Error(conflict);
+        console.log(
+          "D1 belongs to a different Worker. Creating separate resources.",
+        );
+        const selected = resources.select();
+        databaseId = selected.id;
+        marker = selected.marker;
+      }
+    }
+  }
+  run(["d1", "migrations", "apply", "DB", "--remote"]);
+  if (existing) return run(publish());
 
   // A claimed database must never be given a replacement key. On failure the
   // lease expires so another build can recover without manual database edits.
@@ -86,7 +180,7 @@ export function deploy(run, databaseId) {
     throw Error(
       "Cannot initialize keys. Check for a deployment in progress or an existing installation missing its original master key.",
     );
-  if (hasMaster()) return run(publish);
+  if (hasMaster()) return run(publish());
 
   const dir = mkdtempSync(join(tmpdir(), "formnyx-deploy-"));
   const file = join(dir, "secrets.json");
@@ -94,10 +188,14 @@ export function deploy(run, databaseId) {
     const key = () => randomBytes(32).toString("base64url");
     writeFileSync(
       file,
-      JSON.stringify({ APP_MASTER_KEY: key(), FORMNYX_SETUP_KEY: key() }),
+      JSON.stringify({
+        APP_MASTER_KEY: key(),
+        FORMNYX_SETUP_KEY: key(),
+        ...(marker ? { [marker]: "1" } : {}),
+      }),
       { flag: "wx", mode: 0o600 },
     );
-    run([...publish, "--secrets-file", file]);
+    run([...publish(), "--secrets-file", file]);
     console.log(
       "Open the deployed site to verify ownership and create your account.",
     );
@@ -111,8 +209,16 @@ if (import.meta.main) {
   if (args.length && (args.length !== 2 || args[0] !== "--config"))
     throw Error("Expected --config <built Worker configuration>");
   const config = args[1] || builtConfig();
-  const db = JSON.parse(readFileSync(config, "utf8")).d1_databases.find(
-    (d) => d.binding === "DB",
-  );
-  deploy(wrangler(config), db?.database_id);
+  const built = JSON.parse(readFileSync(config, "utf8"));
+  const run = wrangler(config);
+  deploy(run, built.d1_databases.find((d) => d.binding === "DB")?.database_id, {
+    name: built.name,
+    select: (marker) =>
+      isolate(
+        run,
+        built,
+        (value) => writeFileSync(config, JSON.stringify(value)),
+        marker,
+      ),
+  });
 }

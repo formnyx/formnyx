@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { deploy } from "../scripts/deploy.mjs";
+import { deploy, isolate } from "../scripts/deploy.mjs";
 
 function install(t, secrets = [], rejectUpload = false) {
   const db = new DatabaseSync(":memory:");
@@ -69,7 +69,7 @@ test("empty install provisions two private secrets once and excludes overlapping
   assert.ok(target.cleaned());
   assert.deepEqual(
     target.calls.map((a) => a[0]),
-    ["d1", "secret", "d1", "secret", "deploy"],
+    ["secret", "d1", "d1", "d1", "secret", "deploy"],
   );
   assert.throws(() => deploy(target.run), /deployment in progress/);
   assert.equal(target.calls.filter((a) => a[0] === "deploy").length, 1);
@@ -115,7 +115,7 @@ test("an unavailable secret list, partial setup or claimed D1 never triggers rep
   ]) {
     const { run, calls } = install(t, result);
     assert.throws(() => deploy(run), /secrets|access denied/);
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 1);
   }
   for (const state of [
     "owner='existing'",
@@ -123,14 +123,84 @@ test("an unavailable secret list, partial setup or claimed D1 never triggers rep
     "maintenance=1",
   ]) {
     const { run, db, calls } = install(t);
-    assert.throws(
-      () =>
-        deploy((args, capture) => {
-          if (args[0] === "secret") db.exec("UPDATE installation SET " + state);
-          return run(args, capture);
-        }),
-      /original master key/,
+    run(["d1", "migrations", "apply", "DB", "--remote"]);
+    db.exec("UPDATE installation SET " + state);
+    calls.length = 0;
+    assert.throws(() => deploy(run), /original master key/);
+    assert.deepEqual(
+      calls.map((a) => a[1]),
+      ["list", "execute", "execute"],
     );
-    assert.equal(calls.length, 3);
+    assert.ok(calls.slice(1).every((a) => a.at(-1).startsWith("SELECT ")));
   }
+});
+
+test("a second Worker gets separate D1 and queue bindings that survive clean builds", (t) => {
+  const old = install(t),
+    fresh = install(t);
+  old.run(["d1", "migrations", "apply", "DB", "--remote"]);
+  old.db.exec(
+    "UPDATE installation SET owner='existing',origin='https://formnyxqq.formnyx.workers.dev'",
+  );
+  old.calls.length = 0;
+  assert.throws(
+    () => deploy(old.run, "old", { name: "formnyxqq" }),
+    /original master key/,
+  );
+  const initial = {
+    name: "formnyx4",
+    d1_databases: [{ binding: "DB", database_id: "old" }],
+    queues: {
+      producers: [{ binding: "JOBS", queue: "old" }],
+      consumers: [{ queue: "old" }],
+    },
+  };
+  const id = "12345678-1234-1234-1234-123456789abc";
+  let saved, name, queue, marker;
+  function run(args, capture) {
+    if (args[1] === "create") {
+      if (args[0] === "d1") name = args[2];
+      else queue = args[2];
+      return;
+    }
+    if (args[0] === "d1" && args[1] === "list") return [{ name, uuid: id }];
+    if (args[0] === "deploy") {
+      marker = Object.keys(JSON.parse(readFileSync(args.at(-1), "utf8"))).find(
+        (k) => k.startsWith("FORMNYX_RESOURCES_"),
+      );
+      assert.ok(marker);
+      assert.ok(args.includes("FORMNYX_D1_ID:" + id));
+      return;
+    }
+    return (saved ? fresh : old).run(args, capture);
+  }
+  deploy(run, "old", {
+    name: initial.name,
+    select: () =>
+      isolate(run, structuredClone(initial), (cfg) => (saved = cfg)),
+  });
+  assert.ok(
+    old.calls.every((a) => a[0] === "secret" || a.at(-1).startsWith("SELECT ")),
+  );
+  assert.equal(saved.d1_databases[0].database_id, id);
+  assert.equal(saved.queues.producers[0].queue, queue);
+  assert.equal(saved.queues.consumers[0].queue, queue);
+  assert.match(queue, /^formnyx4-[a-f0-9]{12}-jobs$/);
+  const next = install(t, ["APP_MASTER_KEY", marker]);
+  let restored;
+  deploy(next.run, "old", {
+    name: initial.name,
+    select: (m) =>
+      isolate(next.run, structuredClone(initial), (cfg) => (restored = cfg), m),
+  });
+  assert.deepEqual(restored, saved);
+  assert.ok(next.calls.at(-1).includes("FORMNYX_D1_ID:" + id));
+  assert.equal(next.calls.length, 3);
+});
+
+test("unknown tables block migrations", (t) => {
+  const { db, run, calls } = install(t);
+  db.exec("CREATE TABLE unrelated(id INTEGER)");
+  assert.throws(() => deploy(run), /Create new/);
+  assert.equal(calls.length, 2);
 });

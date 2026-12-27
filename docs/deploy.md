@@ -10,6 +10,14 @@
 2. Select **Create private Git repository** to keep your copy private. Choose a new Worker, D1 database and queue. Keep the suggested build and deploy commands, `npm run build` and `npm run deploy`. Confirm the deployment.
 3. Open the deployed site at the HTTPS address you plan to keep. The first visit creates your private setup link.
 
+### Installing a second workspace
+
+Choose a new Worker name and **Create new** for both D1 and the queue. If Cloudflare selects a database claimed by another Worker on a different `workers.dev` Worker name, the first deployment automatically creates a dedicated database and queue. This needs permission and quota to create both. Check the build log for their names. A failed build may leave unused resources.
+
+The generated repository may still show the original bindings. Use **npm run deploy** for future builds. The installer restores the generated bindings from the Worker's `FORMNYX_RESOURCES_…` secret name. Keep it with the original keys. Before running manual migrations, previews or direct Wrangler deployments, align your copy of `wrangler.jsonc` with the actual Worker bindings, including both queue entries.
+
+For custom domains, unknown tables or a missing key on the same Worker, setup stops. Leave the original database and secrets intact. Select fresh resources with unused names or [update the existing installation](updates.md) through its original Worker.
+
 ## Cloudflare settings
 
 Cloudflare hosts the [deployment screen](https://developers.cloudflare.com/workers/platform/deploy-buttons/). Check the options before deploying.

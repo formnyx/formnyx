@@ -67,10 +67,10 @@
   "cloudflare": {
     "bindings": {
       "DB": {
-        "description": "For a private copy, tick Create private Git repository above. Choose a new D1 database with a unique name."
+        "description": "For a private copy, tick Create private Git repository above. Select Create new for a separate workspace. Formnyx can isolate a database claimed by another workers.dev site."
       },
       "JOBS": {
-        "description": "Choose a new queue. For public forms, keep Cloudflare Access off or protect previews only. Add teammates in Formnyx after setup."
+        "description": "Select Create new for a separate queue. For public forms, keep Cloudflare Access off or protect previews only. Add teammates in Formnyx after setup."
       }
     }
   }
