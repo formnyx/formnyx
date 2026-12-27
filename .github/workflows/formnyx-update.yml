@@ -1,0 +1,40 @@
+name: Update Formnyx
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version
+        required: true
+        type: string
+      revision:
+        description: Verified release commit
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: formnyx-update
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.repository != 'formnyx/formnyx' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate and prepare official release
+        env:
+          VERSION: ${{ inputs.version }}
+          REVISION: ${{ inputs.revision }}
+        run: node scripts/update.mjs
+      - name: Fast-forward the installation branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          git push origin HEAD:main

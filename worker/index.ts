@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { ZodError } from "zod";
 import { api } from "./admin";
 import "./capabilities";
+import "./updates";
 import { checkInstallation } from "./identity";
 import { publicApp } from "./public";
 import { Problem, uuid, ready, type Runtime } from "./core";

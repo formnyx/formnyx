@@ -401,6 +401,10 @@ try {
       .items,
     [],
   );
+  assert.equal(
+    (await other.request.get(path + "/settings/version")).status(),
+    403,
+  );
   const capPath = path + projectPath + "/capabilities";
   assert.equal((await other.request.get(capPath)).status(), 404);
   const capabilities = async () => {
@@ -709,6 +713,45 @@ try {
   );
   assert.equal((await request(lockedPath + "/disable", {})).status(), 200);
   assert.deepEqual((await settings()).targets, []);
+  assert.equal((await request("/settings/updates", {})).status(), 409);
+  const updateURL = "**/api/v1/settings/updates";
+  let dispatched = 0;
+  await page.route(updateURL, (route) => {
+    if (route.request().method() === "POST") {
+      dispatched++;
+      assert.deepEqual(route.request().postDataJSON(), {
+        version: "9.8.7",
+        revision: "a".repeat(40),
+      });
+      return route.fulfill({ status: 202, json: { queued: true } });
+    }
+    return route.fulfill({
+      json: {
+        current: "0.1.0",
+        latest: "9.8.7",
+        revision: "a".repeat(40),
+        repo: "example/installation",
+        available: true,
+      },
+    });
+  });
+  await page.route("**/api/v1/settings/version", (route) =>
+    route.fulfill({ json: { version: "9.8.7" } }),
+  );
+  await click("Updates");
+  await click("Update now");
+  await click("Cancel");
+  assert.equal(dispatched, 0);
+  await click("Update now");
+  await capture("updates", true);
+  await click("Confirm update");
+  await page
+    .getByText("Update installed", { exact: true })
+    .waitFor({ timeout: 20000 });
+  assert.equal(dispatched, 1);
+  console.log(
+    "Owner update review, cancellation, dispatch and version acknowledgment passed",
+  );
   await click("Setup Center");
   await page.waitForURL((url) => url.pathname === "/app/setup");
   await page.reload();

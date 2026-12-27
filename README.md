@@ -4,6 +4,8 @@
 
 **No monthly Formnyx submission cap.** No per-response license fee. [Cloudflare usage limits, rate limits and email quotas apply](docs/compare.md#is-formnyx-unlimited).
 
+Already installed? [Update your existing Worker](docs/updates.md) from the owner dashboard after one-time setup.
+
 ### Deploy your first form
 
 1. Choose **Create private Git repository** in Cloudflare to keep your copy private.

@@ -1,3 +1,4 @@
+import { Updates } from "./updates";
 import { Setup } from "./setup";
 import { Gallery } from "./gallery";
 import "./theme.css";
@@ -77,7 +78,7 @@ function Dashboard({
     ...(["owner", "manager"].includes(project.role)
       ? ["Setup Center", "Members", "Alerts"]
       : []),
-    ...(me.owner ? ["Safety Net"] : []),
+    ...(me.owner ? ["Safety Net", "Updates"] : []),
   ];
   const slug = (page: string) =>
     page === "Setup Center" ? "setup" : page.toLowerCase().replace(" ", "-");
@@ -236,7 +237,12 @@ function Dashboard({
           { name: "Setup Center", icon: ShieldCheck },
         ]
       : []),
-    ...(me.owner ? [{ name: "Safety Net", icon: Activity }] : []),
+    ...(me.owner
+      ? [
+          { name: "Safety Net", icon: Activity },
+          { name: "Updates", icon: ArrowUpRight },
+        ]
+      : []),
     { name: "Account", icon: ShieldCheck },
   ];
   return (
@@ -370,6 +376,8 @@ function Dashboard({
                       Alerts:
                         "Set up notifications and check delivery history.",
                       Account: "Protect access and manage your sessions.",
+                      Updates:
+                        "Keep this installation on the latest stable release.",
                       "Safety Net": "Check the health of your installation.",
                     } as Record<string, string>
                   )[tab]
@@ -664,6 +672,7 @@ function Dashboard({
               )}
             </div>
           )}
+          {tab === "Updates" && me.owner && <Updates />}
           {tab === "Safety Net" && (
             <div className="panel stack">
               <h3>Background processing</h3>
