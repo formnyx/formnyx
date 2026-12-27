@@ -17,7 +17,17 @@ const labels = {
   degraded: "Limited",
   unavailable: "Unavailable",
 };
-type Report = { checks: Check[]; checkedAt: number; native: boolean };
+type Report = {
+  progress: {
+    created: boolean;
+    published: boolean;
+    received: boolean;
+    email: boolean;
+  };
+  checks: Check[];
+  checkedAt: number;
+  native: boolean;
+};
 export function Setup({
   root,
   open,
@@ -98,6 +108,7 @@ export function Setup({
           Re-check
         </button>
       </section>
+      {data && <Checklist progress={data.progress} open={open} root={root} />}
       {data &&
         ["Core services", "Optional features"].map((label, i) => (
           <section className="panel" key={label}>
@@ -158,5 +169,76 @@ export function Setup({
           </section>
         ))}
     </div>
+  );
+}
+
+function Checklist({
+  progress,
+  open,
+  root,
+}: {
+  progress: Report["progress"];
+  open: (page: string) => void;
+  root: string;
+}) {
+  const key = "formnyx.checklist." + root;
+  const [hidden, hide] = useState(() => {
+    try {
+      return localStorage.getItem(key) === "hidden";
+    } catch {
+      return false;
+    }
+  });
+  function toggle() {
+    try {
+      localStorage.setItem(key, hidden ? "shown" : "hidden");
+    } catch {
+      /* Private browsing may disable storage. */
+    }
+    hide(!hidden);
+  }
+  const steps = [
+    { title: "Claim installation", done: true, page: "Account" },
+    { title: "Create a form", done: progress.created, page: "Forms" },
+    {
+      title: "Publish and open Share",
+      done: progress.published,
+      page: "Forms",
+    },
+    {
+      title: "Receive a live response",
+      done: progress.received,
+      page: "Inbox",
+    },
+    {
+      title: "Verify email alerts (optional)",
+      done: progress.email,
+      page: "Alerts",
+    },
+  ];
+  const count = steps.filter((s) => s.done).length;
+  if (hidden)
+    return <button onClick={toggle}>Show setup checklist ({count}/5)</button>;
+  return (
+    <section className="panel stack setup-steps" aria-label="Setup checklist">
+      <div className="row">
+        <h3 className="grow">Getting started · {count}/5</h3>
+        <button onClick={toggle}>Hide checklist</button>
+      </div>
+      <progress max={5} value={count} aria-label="Setup progress" />
+      {steps.map((s) => (
+        <div key={s.title} className="row">
+          {s.done ? (
+            <CheckCircle2 aria-label="Complete" />
+          ) : (
+            <Clock3 aria-label="Pending" />
+          )}
+          <span className="grow">{s.title}</span>
+          {!s.done && (
+            <button onClick={() => open(s.page)}>Go to {s.page}</button>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }

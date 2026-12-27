@@ -31,6 +31,23 @@ const columns = {
 type Table = keyof typeof columns;
 const tables = Object.keys(columns) as Table[];
 const duration = 1800000;
+const counts = tables
+  .map((t) => `(SELECT count(*) FROM "${t}") AS "${t}"`)
+  .join(",");
+api.get("/settings/kit/estimate", async (c) => {
+  fresh(c);
+  if (c.get("owner") !== c.get("user")) throw new Problem(403, "FORBIDDEN");
+  const totals = await sql(c, `SELECT ${counts}`).first<
+    Record<Table, number>
+  >();
+  if (!totals) throw new Problem(503, "ESTIMATE_UNAVAILABLE");
+  // Starting the kit adds an audit event. Leave room even when a page is full.
+  const pages = tables.reduce(
+    (sum, t) => sum + Math.ceil((totals[t] + Number(t === "audit")) / 5),
+    0,
+  );
+  return c.json({ pages, durationMs: duration });
+});
 api.post("/settings/kit/start", async (c) => {
   fresh(c);
   if (c.get("owner") !== c.get("user")) throw new Problem(403, "FORBIDDEN");
@@ -108,12 +125,12 @@ kit.get("/manifest", async (c) => {
   const proof = await args(c);
   const row = await sql(
     c,
-    `SELECT k.id,k.started,k.expires,i.instance,${tables.map((t) => `(SELECT count(*) FROM "${t}") AS "${t}"`).join(",")} ${gate}`,
+    `SELECT k.id,k.started,k.expires,i.instance,${counts} ${gate}`,
     ...proof,
   ).first();
   if (!row) throw new Problem(401, "EXPIRED_EXPORT");
   return c.json({
-    schemaVersion: 11,
+    schemaVersion: 12,
     applicationVersion: "0.1.0",
     exportId: row.id,
     installationId: row.instance,

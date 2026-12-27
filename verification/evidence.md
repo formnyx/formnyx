@@ -109,3 +109,11 @@ Ran `npm run verify` in an isolated Windows working copy with `BROWSER_CHANNEL=c
 - TypeScript, production build, Wrangler dry run and five Python recovery tests passed, including archive encryption and rejection of an incorrect key.
 - Chrome passed the site at five widths and the application suite. This included a direct Setup Center reload, back navigation, viewer denial, status before and after simulated mailbox verification, mobile overflow checks, invitation revocation, no-JavaScript submission, 20 concurrent retries, cross-origin receipts, 23-row filtered exports, template publication, visitor submission, template import and account recovery.
 - This run does not establish real provider delivery, production performance, accessibility conformance or a clean hosted deployment. The current release gates are in [the checklist](../todo.md).
+
+## 27 December 2026 · Workflow and recovery follow-up
+
+- Isolated Windows, local D1 and simulated email, Chrome channel. Ran `npm run verify` excluding SES sending and UI exercises in the disposable test copy. All 39 Node tests, production build, Wrangler dry run, recovery suite, site and Chrome scenarios passed. No live provider messages were sent.
+- Chrome verified a draft save after interrupting its first PATCH, the saved filter controls, opening and closing a response by keyboard, checklist persistence across reload, viewer isolation and an owner activity download spanning more than 30 unique events.
+- Re-ran `python -m unittest discover -s tests -v` with age 1.4.0 after adding a schema 11 restore fixture. All seven tests passed, including restore of both 11 and 12 and refusal to pause for an oversized estimate.
+- A 390 px screenshot revealed a clipped export button. After changing the layout, `npm run test:browser` passed with an additional internal-width assertion at 320, 390, 768 and 1024 px. Reviewed the corrected 390 px screenshot. TypeScript and documentation checks passed.
+- The recovery preflight is an estimate. Live provider verification, production load, accessibility conformance and an uninterrupted backup protocol remain unverified.

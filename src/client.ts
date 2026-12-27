@@ -53,12 +53,14 @@ export async function api<T = unknown>(
   method = "GET",
   data?: unknown,
   rev?: number,
+  signal?: AbortSignal,
 ): Promise<T> {
   const headers = new Headers();
   if (data) headers.set("Content-Type", "application/json");
   if (rev) headers.set("If-Match", '"' + rev + '"');
   const res = await fetch("/api/v1" + path, {
     method,
+    signal,
     headers,
     body: data ? JSON.stringify(data) : undefined,
   });

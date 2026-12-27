@@ -9,7 +9,9 @@ api.get("/projects/:p/capabilities", async (c) => {
   const row = await sql(
     c,
     `SELECT i.last_cron,i.probe_received,t.id,t.project,t.secret,t.state,t.tested,
-(SELECT id FROM submissions WHERE project=p.id AND test=0 AND deleted IS NULL ORDER BY created DESC LIMIT 1) AS sample,
+EXISTS(SELECT 1 FROM forms WHERE project=p.id) AS createdForm,
+EXISTS(SELECT 1 FROM forms WHERE project=p.id AND status='active' AND version IS NOT NULL) AS published,
+EXISTS(SELECT 1 FROM submissions WHERE project=p.id AND test=0 AND deleted IS NULL AND status!='spam') AS received,
 (SELECT state FROM deliveries WHERE destination=t.id AND state IN ('accepted','unknown','failed') ORDER BY updated DESC,id DESC LIMIT 1) AS outcome,
 (SELECT max(updated) FROM deliveries WHERE destination=t.id AND state IN ('accepted','unknown','failed')) AS sent
 FROM projects p CROSS JOIN installation i LEFT JOIN destinations t ON t.project=p.id AND t.channel='email' AND t.state!='disabled'
@@ -20,6 +22,9 @@ WHERE p.id=? AND ${allowed("p.id")}`,
     id: string | null;
     project: string;
     secret: string;
+    createdForm: number;
+    published: number;
+    received: number;
     last_cron: number | null;
     probe_received: number | null;
     state: string | null;
@@ -122,5 +127,15 @@ WHERE p.id=? AND ${allowed("p.id")}`,
       detail: "Optional · unavailable in this build",
     });
   c.header("Cache-Control", "no-store");
-  return c.json({ checks, checkedAt: now, native: !!c.env.EMAIL });
+  return c.json({
+    progress: {
+      created: !!row.createdForm,
+      published: !!row.published,
+      received: !!row.received,
+      email: state === "ready",
+    },
+    checks,
+    checkedAt: now,
+    native: !!c.env.EMAIL,
+  });
 });

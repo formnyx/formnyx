@@ -105,6 +105,12 @@ try {
       await page.setViewportSize({ width, height: 844 });
       if (width === 390)
         await page.screenshot({ path: dir + "/" + name + "-mobile.png" });
+      if (name === "inbox") {
+        const clipped = await page
+          .locator(".export-actions button")
+          .evaluate((button) => button.scrollWidth - button.clientWidth);
+        assert.ok(clipped <= 1, "Export button text clipped at " + width);
+      }
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,
       );
@@ -289,6 +295,23 @@ try {
   await click("Inbox");
   await page.locator(".entry").first().waitFor();
   await capture("inbox", true);
+  await page.locator(".saved-filters summary").click();
+  const period = page.getByLabel("Search period");
+  await period.selectOption("90");
+  await page.getByLabel("View name").fill("Team follow-up");
+  await click("Save filters");
+  await period.selectOption("30");
+  await click("Team follow-up");
+  await expect(period).toHaveValue("90");
+  await click("Remove view Team follow-up");
+  await period.selectOption("30");
+  await page.locator(".saved-filters summary").click();
+  await expect(
+    page.getByRole("group", { name: "Export responses" }).getByRole("button"),
+  ).toBeEnabled();
+  await page.keyboard.press("j");
+  await page.getByRole("button", { name: "Close", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
   await page.locator(".entry").getByText("Retry", { exact: true }).click();
   page.on("dialog", (d) => d.accept());
   await click("Move to trash");
@@ -369,6 +392,15 @@ try {
   assert.equal((await post("/invitations/accept", { token })).status(), 409);
   const viewer = await (await other.request.get(path + "/me")).json();
   const projectPath = "/projects/" + project;
+  assert.equal(
+    (await other.request.get(path + projectPath + "/audit")).status(),
+    200,
+  );
+  assert.deepEqual(
+    (await (await other.request.get(path + projectPath + "/audit")).json())
+      .items,
+    [],
+  );
   const capPath = path + projectPath + "/capabilities";
   assert.equal((await other.request.get(capPath)).status(), 404);
   const capabilities = async () => {
@@ -684,6 +716,10 @@ try {
   assert.equal(await page.locator(".setup-center details").count(), 9);
   await page.getByText("Email alerts", { exact: true }).first().click();
   await page.getByText(/Re-check reads activity/).waitFor();
+  await click("Hide checklist");
+  await page.reload();
+  await page.getByRole("button", { name: /Show setup checklist/ }).click();
+  await expect(page.getByLabel("Setup progress")).toHaveAttribute("value", "4");
   await click("Re-check");
   await capture("setup-center", true);
   await click("Analytics");
@@ -761,6 +797,12 @@ try {
   console.log(
     "Rule revision, tag filter, atomic bulk update and disabled alerts passed",
   );
+  const estimate = await (
+    await ctx.get(path + "/settings/kit/estimate")
+  ).json();
+  assert.equal(estimate.durationMs, 1800000);
+  assert.ok(estimate.pages > 0);
+  await readiness(true);
   const freeze = await request("/settings/kit/start", {
     confirm: "Pause intake for backup",
   });
@@ -774,7 +816,7 @@ try {
   ).json();
   assert.equal(metadata.exportId, permit.exportId);
   assert.equal(metadata.counts.user, 2);
-  assert.equal(metadata.schemaVersion, 11);
+  assert.equal(metadata.schemaVersion, 12);
   assert.equal(
     (await fetch(kitUrl + "page/email_confirmations", { headers: kitHeaders }))
       .status,
@@ -955,6 +997,20 @@ try {
       .first()
       .waitFor();
     await click("Members");
+    await page.getByText("Recent project activity", { exact: true }).click();
+    const activityDownload = page.waitForEvent("download");
+    await click("Export activity JSON");
+    const activity = JSON.parse(
+      readFileSync(await (await activityDownload).path(), "utf8"),
+    );
+    assert.equal(activity.project, project);
+    assert.ok(activity.events.length > 30);
+    assert.equal(
+      new Set(activity.events.map((a) => a.id)).size,
+      activity.events.length,
+    );
+    console.log("Owner activity export across pages passed");
+
     await page
       .getByText("Link " + oldest.slice(0, 8), { exact: false })
       .first()
@@ -975,7 +1031,17 @@ try {
   await click("New form");
   await gallery.getByRole("button", { name: /Bug report/ }).click();
   await click("Settings");
+  let interrupted = false;
+  await page.route("**/api/v1/forms/*", async (route) => {
+    if (!interrupted && route.request().method() === "PATCH") {
+      interrupted = true;
+      return route.abort("failed");
+    }
+    return route.continue();
+  });
   await page.getByLabel("Form title").fill("QA bug intake");
+  await page.getByText(/Retrying draft save/).waitFor();
+  assert.ok(interrupted);
   await expect(page.getByText("Draft saved", { exact: true })).toBeVisible();
   await click("Publish");
   const bugLink = await page

@@ -107,11 +107,13 @@ export default function Studio({
         })
         .catch((e) => error(message(e)));
   }, [tab, form.id]);
+  const [retry, retrySave] = useState(0);
   const [conflict, block] = useState(false);
   const lock = useRef(false),
     dirty = JSON.stringify(d) !== JSON.stringify(form.draft);
   const f = d.fields[selected];
   function update(part: Partial<Config>) {
+    retrySave(0);
     set({ ...d, ...part });
     note("");
     error("");
@@ -140,10 +142,23 @@ export default function Studio({
         form.rev,
       );
       setForm({ ...form, name: d.name, rev: result.rev, draft: d });
+      retrySave(0);
       note("Draft saved");
       error("");
     } catch (e) {
-      error(message(e));
+      if (
+        (e instanceof TypeError ||
+          (e instanceof ApiError && e.code === "TEMPORARILY_UNAVAILABLE")) &&
+        retry < 2
+      ) {
+        retrySave(retry + 1);
+        note("Retrying draft save (" + (retry + 1) + "/2)…");
+        error("");
+      } else {
+        retrySave(0);
+        note("");
+        error(message(e));
+      }
       if (e instanceof ApiError && e.code === "CONFLICT") block(true);
     } finally {
       wait(false);
@@ -152,9 +167,9 @@ export default function Studio({
   }
   useEffect(() => {
     if (!dirty || busy || conflict || err) return;
-    const timer = setTimeout(save, 750);
+    const timer = setTimeout(save, retry ? retry * 1500 : 750);
     return () => clearTimeout(timer);
-  }, [dirty, d, busy, conflict, err]);
+  }, [dirty, d, busy, conflict, err, retry]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -212,7 +227,13 @@ export default function Studio({
           {d.name}
         </span>
         <small role="status">
-          {busy ? "Saving…" : dirty ? "Unsaved" : notice || form.status}
+          {busy
+            ? "Saving…"
+            : dirty
+              ? retry
+                ? notice
+                : "Unsaved"
+              : notice || form.status}
         </small>
         <button disabled={!dirty || busy || conflict} onClick={save}>
           Save

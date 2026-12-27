@@ -12,11 +12,13 @@ const statuses = ["new", "in_progress", "resolved", "spam", "archived"];
 type Note = { name: string; body: string; created: number };
 import { ResponseExport } from "./response-export";
 export function Inbox({
+  user,
   forms,
   project,
   members,
   manager,
 }: {
+  user: string;
   forms: { id: string; name: string }[];
   project: Project;
   members: Member[];
@@ -53,8 +55,92 @@ export function Inbox({
   useEffect(() => {
     check([]);
   }, [params, tick]);
+  const storage =
+    "formnyx.views.v1." + user + "." + project.id + "." + project.role;
+  type Saved = {
+    label: string;
+    status: string;
+    view: string;
+    form: string;
+    days: string;
+    assignee: string;
+  };
+  const [saved, setSaved] = useState<Saved[]>(() => {
+    try {
+      const data: unknown = JSON.parse(localStorage.getItem(storage) || "[]");
+      return Array.isArray(data)
+        ? data
+            .filter(
+              (v) =>
+                v &&
+                ["label", "status", "view", "form", "days", "assignee"].every(
+                  (k) => typeof v[k] === "string",
+                ),
+            )
+            .slice(0, 8)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const [label, nameView] = useState("");
+  function remember(next: Saved[]) {
+    try {
+      localStorage.setItem(storage, JSON.stringify(next));
+      setSaved(next);
+      nameView("");
+      error("");
+    } catch {
+      error("Browser storage unavailable. Allow site storage to save views.");
+    }
+  }
+  useEffect(() => {
+    function keys(e: KeyboardEvent) {
+      if (
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.shiftKey ||
+        e.defaultPrevented ||
+        document.querySelector("dialog[open]:not(.drawer)") ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,textarea,select,[contenteditable]"))
+      )
+        return;
+      if (e.key === "Escape" && selected) {
+        select(undefined);
+        return;
+      }
+      if (e.key === "/" && !selected) {
+        e.preventDefault();
+        document
+          .querySelector<HTMLInputElement>(
+            ".dashboard input[aria-label^='Search last']",
+          )
+          ?.focus();
+        return;
+      }
+      if (loading || !entries.length || !["j", "k"].includes(e.key)) return;
+      e.preventDefault();
+      const index = entries.findIndex((item) => item.id === selected?.id);
+      const target =
+        index === -1
+          ? 0
+          : Math.min(
+              entries.length - 1,
+              Math.max(0, index + (e.key === "j" ? 1 : -1)),
+            );
+      select(entries[target]);
+      document
+        .querySelectorAll<HTMLElement>(".entry")
+        [target]?.scrollIntoView({ block: "nearest" });
+    }
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [entries, selected, loading]);
   const path = "/projects/" + project.id;
   useEffect(() => {
+    const request = new AbortController();
     let active = true;
     wait(true);
     more(null);
@@ -62,6 +148,10 @@ export function Inbox({
       try {
         const res = await api<{ items: Entry[]; nextCursor: string | null }>(
           path + "/submissions?" + params,
+          "GET",
+          undefined,
+          undefined,
+          request.signal,
         );
         if (active) {
           list(res.items);
@@ -85,6 +175,7 @@ export function Inbox({
     }, 180);
     return () => {
       active = false;
+      request.abort();
       clearTimeout(initial);
       clearTimeout(timer);
     };
@@ -128,6 +219,68 @@ export function Inbox({
   }
   return (
     <>
+      <details className="panel saved-filters">
+        <summary>Saved views ({saved.length})</summary>
+        <p>
+          Store filters in this browser. Search text and tags stay private to
+          this session. Use J and K to move between responses, / to search and
+          Esc to close.
+        </p>
+        {saved.map((v, i) => (
+          <div className="row" key={v.label}>
+            <button
+              onClick={() => {
+                filter(v.status);
+                setView(v.view);
+                chooseForm(v.form);
+                range(v.days);
+                assign(v.assignee);
+                query("");
+                filterTag("");
+                navigate([]);
+                select(undefined);
+              }}
+            >
+              {v.label}
+            </button>
+            <button
+              aria-label={"Remove view " + v.label}
+              onClick={() => remember(saved.filter((_, n) => n !== i))}
+            >
+              Remove
+            </button>
+          </div>
+        ))}
+        {saved.length < 8 && (
+          <form
+            className="toolbar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!label.trim() || saved.some((v) => v.label === label.trim()))
+                return;
+              remember([
+                ...saved,
+                { label: label.trim(), view, form, status, days, assignee },
+              ]);
+            }}
+          >
+            <input
+              aria-label="View name"
+              placeholder="Name these filters"
+              maxLength={40}
+              value={label}
+              onChange={(e) => nameView(e.target.value)}
+            />
+            <button
+              disabled={
+                !label.trim() || saved.some((v) => v.label === label.trim())
+              }
+            >
+              Save filters
+            </button>
+          </form>
+        )}
+      </details>
       <div className="toolbar">
         <div className="search">
           <Search />

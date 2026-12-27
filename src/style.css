@@ -1330,3 +1330,52 @@ dialog.drawer[open]:not(:has(.modal-body)) {
     flex-wrap: wrap;
   }
 }
+
+.saved-filters {
+  margin-block-end: 14px;
+  padding: 14px 18px;
+}
+.saved-filters summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.saved-filters .row,
+.saved-filters p,
+.saved-filters .toolbar {
+  margin-block: 12px;
+  flex-wrap: wrap;
+}
+.saved-filters input {
+  max-width: 260px;
+}
+.saved-filters button {
+  overflow-wrap: anywhere;
+}
+
+.dashboard .export-actions button {
+  flex: 0 0 auto;
+  min-width: max-content;
+}
+.export-actions small:empty {
+  display: none;
+}
+@media (max-width: 560px) {
+  .dashboard .export-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px;
+  }
+  .dashboard .export-actions select {
+    width: 100%;
+    min-width: 0;
+  }
+  .dashboard .export-actions button,
+  .dashboard .export-actions small {
+    grid-column: 1/-1;
+    width: 100%;
+  }
+}
+@media (max-width: 370px) {
+  .dashboard .export-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

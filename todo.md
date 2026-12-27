@@ -98,3 +98,13 @@ Follow in order. Mark work complete only after recording the test and result in 
 - [ ] Implement optional file storage, AI opt-in and budgets, push acknowledgments, challenge verification and automatic encrypted backups. Test each before enabling it.
 - [ ] Verify accessibility, localization, RTL, dark theme, CPU and bundle budgets. Exercise permission changes and provider regressions on an isolated deployment.
 - [ ] Review remaining enterprise requirements including identity federation, audit export, retention controls and documented support commitments before making enterprise claims.
+
+## Recovery and workflow follow-up
+
+- [x] Size a recovery capture before requesting maintenance. Record migration 12 in new archives and recognize earlier supported formats.
+- [x] Retry interrupted draft saves with a bounded delay. Keep revision conflicts visible.
+- [x] Cancel obsolete Inbox reads and support saved filters and keyboard navigation.
+- [ ] Validate pause estimates against representative live data and latency. The offline restore process still requires a maintenance window for capture.
+
+- [x] Verify setup progress and dismissal, mobile export controls, owner-only project activity download and previous-schema recovery.
+- [x] Add a read-only GitHub Actions workflow for pull requests and main with Chrome and pinned age recovery tools.

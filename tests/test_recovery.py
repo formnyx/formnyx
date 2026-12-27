@@ -16,6 +16,9 @@ class Fixture(Source):
     def __init__(self):
         super().__init__("https://trial.example.org")
         self.closed = False
+        self.started = False
+        self.pages = 10
+        self.schema_version = 12
         self.grant = dict(exportId=str(uuid4()), installationId=uuid4().hex, token="local")
         self.rows = {table: [] for table in FIELDS}
         org, project, form, version, response = [str(uuid4()) for _ in range(5)]
@@ -34,10 +37,13 @@ class Fixture(Source):
     def call(self, path, body=None):
         if path == "kit/end":
             self.closed = True
+        if path == "settings/kit/estimate":
+            return dict(pages=self.pages, durationMs=1800000)
         if path == "settings/kit/start":
+            self.started = True
             return self.grant
         if path == "kit/manifest":
-            return dict(schemaVersion=11,applicationVersion="0.1.0",started=1000,
+            return dict(schemaVersion=self.schema_version,applicationVersion="0.1.0",started=1000,
                         exportId=self.grant["exportId"],installationId=self.grant["installationId"],counts={k:len(v) for k,v in self.rows.items()})
         if path.startswith("kit/page"):
             rows = self.rows[path.split("/")[2].split("?")[0]]
@@ -51,6 +57,25 @@ class Recovery(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.source = Fixture()
+
+    @unittest.skipUnless(shutil.which("age") and shutil.which("age-keygen"), "Requires age v1.4.0")
+    def test_previous_archive_still_restores(self):
+        self.source.schema_version = 11
+        key = self.folder / "old-key"
+        archive = self.folder / "old.age"
+        target = self.folder / "restored.sqlite"
+        subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
+        create(self.source, "test", "", archive, key)
+        verify(archive, key, self.folder, target)
+        with contextlib.closing(sqlite3.connect(target)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM submissions").fetchone(), (1,))
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+
+    def test_large_capture_never_freezes(self):
+        self.source.pages = 20000
+        with self.assertRaisesRegex(ValueError, "Intake remains open"):
+            self.source.snapshot(self.folder, "test", "")
+        self.assertFalse(self.source.started)
 
     def test_reject_extra_secret_and_unfreeze(self):
         self.source.rows["user"][0]["password"] = "forbidden"

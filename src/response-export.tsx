@@ -84,7 +84,11 @@ export function ResponseExport({ path, params, disabled }: Props) {
     }
   }
   return (
-    <div className="toolbar" role="group" aria-label="Export responses">
+    <div
+      className="toolbar export-actions"
+      role="group"
+      aria-label="Export responses"
+    >
       <select
         aria-label="Export scope"
         disabled={busy}

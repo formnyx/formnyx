@@ -117,7 +117,14 @@ function Dashboard({
     >([]),
     [older, cursor] = useState<string | null>(null),
     [audit, events] = useState<
-      { id: number; name: string; action: string; created: number }[]
+      {
+        id: number;
+        name: string | null;
+        actor: string | null;
+        target: string | null;
+        action: string;
+        created: number;
+      }[]
     >([]),
     [invitation, setLink] = useState<{
       id: string;
@@ -400,6 +407,7 @@ function Dashboard({
           {tab === "Account" && <Account />}
           {tab === "Inbox" && (
             <Inbox
+              user={me.user}
               forms={rows}
               project={project}
               members={members}
@@ -579,10 +587,58 @@ function Dashboard({
               {owner && audit.length > 0 && (
                 <details>
                   <summary>Recent project activity</summary>
+                  <p>
+                    Download project activity, including member names and
+                    resource identifiers. Keep this file private.
+                  </p>
+                  <button
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const records: typeof audit = [];
+                        let cursor: string | null = null;
+                        do {
+                          const page: {
+                            items: typeof audit;
+                            nextCursor: string | null;
+                          } = await api(
+                            root +
+                              "/audit" +
+                              (cursor
+                                ? "?cursor=" + encodeURIComponent(cursor)
+                                : ""),
+                          );
+                          records.push(...page.items);
+                          if (records.length > 10000)
+                            throw Error(
+                              "This history exceeds 10,000 events. No partial file was downloaded.",
+                            );
+                          cursor = page.nextCursor;
+                        } while (cursor);
+                        const link = document.createElement("a");
+                        link.download = "formnyx-activity.json";
+                        link.href = URL.createObjectURL(
+                          new Blob(
+                            [
+                              JSON.stringify({
+                                project: project.id,
+                                events: records,
+                              }),
+                            ],
+                            { type: "application/json" },
+                          ),
+                        );
+                        link.click();
+                        setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+                      })
+                    }
+                  >
+                    Export activity JSON
+                  </button>
                   {audit.map((a) => (
                     <p key={a.id}>
-                      {a.name} · {a.action.replaceAll("_", " ")} ·{" "}
-                      {date(a.created)}
+                      {a.name || "System or former member"} ·{" "}
+                      {a.action.replaceAll("_", " ")} · {date(a.created)}
                     </p>
                   ))}
                   {older && (

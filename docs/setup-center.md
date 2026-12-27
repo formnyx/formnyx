@@ -19,4 +19,8 @@ Apply all D1 migrations through the normal deploy command before starting the up
 
 ## Read-only API
 
-An authenticated project manager or owner can read `GET /api/v1/projects/{project}/capabilities`. The response contains a millisecond timestamp, a native binding flag and checks with an identifier, state, explanation and nullable evidence timestamp. A missing project or insufficient access returns 404. The endpoint does not return addresses, provider secrets or response payloads.
+An authenticated project manager or owner can read `GET /api/v1/projects/{project}/capabilities`. The response contains project progress flags, a millisecond timestamp, a native binding flag and checks with an identifier, state, explanation and nullable evidence timestamp. A missing project or insufficient access returns 404. The endpoint does not return addresses, provider secrets or response payloads.
+
+## Getting started
+
+The checklist reads installation ownership, form creation, availability of an active published form, receipt of a live response and optional email evidence. It excludes spam, test data and trash. Publishing unlocks sharing. It cannot tell whether a link has been distributed. Pausing a form or removing the last live response can change the checklist on the next refresh. Hiding it saves a display preference for this project in the current browser.

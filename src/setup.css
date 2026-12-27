@@ -56,3 +56,30 @@
 .setup-center details[open] summary:after {
   content: "−";
 }
+.setup-steps progress {
+  width: 100%;
+  accent-color: #0860c8;
+}
+.setup-steps .row {
+  gap: 10px;
+}
+.setup-steps .grow {
+  min-width: 105px;
+}
+.setup-steps svg[aria-label="Complete"] {
+  color: #087448;
+}
+
+.setup-steps progress {
+  height: 7px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.setup-steps progress::-webkit-progress-bar {
+  background: #e5edf8;
+}
+.setup-steps progress::-webkit-progress-value {
+  background: #0860c8;
+  border-radius: 8px;
+}

@@ -63,3 +63,13 @@ Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on th
 
 - **Analytics** compares responses per form over two consecutive 30-day windows. Counts exclude tests, trash and spam. Status counts reflect the current status of responses created in the last 30 days.
 - **[Setup Center](setup-center.md)** shows current evidence for project managers and owners. Bookmark a dashboard page to reopen it in the same project. Access still requires membership.
+
+## Faster triage
+
+Choose **Inbox → Saved views** to keep up to eight filter combinations in this browser for the current user, project and role. A view saves response type, status, assignee, form and search period. Applying a view clears search text and tag filters. Choose a non-sensitive name because browser storage survives sign-out. Remove a view to clear it from this browser.
+
+Press **/** to focus search. Use **J** and **K** to open the next or previous response on this page, and **Escape** to close the drawer. Shortcuts leave text inputs alone.
+
+In Studio, a temporary connection failure triggers up to two automatic retries. Keep the tab open until **Draft saved** appears. Conflicting revisions still require review. If a save remains unsent, preserve the edited text before closing the tab.
+
+Project owners can use **Members → Recent project activity → Export activity JSON** to download the project log, including actor names and identifiers. The download stops above 10,000 events without producing a partial file. Store this data privately and remove it when the review is complete.

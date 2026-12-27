@@ -145,11 +145,9 @@ export function Notifications({
             className="email-confirm"
             onSubmit={(e) => {
               e.preventDefault();
-              void act(
-                route + "/enable",
-                "Enable automatic email for all new live responses in this project?",
-                { code: new FormData(e.currentTarget).get("code") },
-              );
+              void act(route + "/enable", undefined, {
+                code: new FormData(e.currentTarget).get("code"),
+              });
             }}
           >
             <label>
@@ -164,6 +162,9 @@ export function Notifications({
                 placeholder="8 characters"
               />
             </label>
+            <small>
+              Enables email for every new live response in this project.
+            </small>
             <button disabled={busy} className="primary">
               Verify and enable
             </button>
@@ -184,9 +185,7 @@ export function Notifications({
                   onClick={() =>
                     act(
                       route + "/test",
-                      isMail
-                        ? "Send one verification email to the saved recipient?"
-                        : "Send a test to this Slack channel?",
+                      isMail ? undefined : "Send a test to this Slack channel?",
                     )
                   }
                 >
