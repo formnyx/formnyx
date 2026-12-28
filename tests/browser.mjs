@@ -1175,6 +1175,40 @@ try {
   );
   assert.equal((await request("/account/revoke-others", {})).status(), 200);
   assert.equal((await second.request.get(path + "/me")).status(), 401);
+  const replacement = randomBytes(24).toString("hex");
+  assert.equal(
+    (await accountCall("/auth/login", { email, password })).status(),
+    200,
+  );
+  await page.goto(base + "/app");
+  await click("Account");
+  const currentField = page.getByLabel("Current password", { exact: true });
+  await currentField.fill("incorrect-password");
+  await page.getByLabel("New password", { exact: true }).fill(replacement);
+  await page.getByLabel("Confirm new password", { exact: true }).fill(password);
+  await click("Change password");
+  await page.getByText("New passwords don’t match.").waitFor();
+  await page
+    .getByLabel("Confirm new password", { exact: true })
+    .fill(replacement);
+  await click("Change password");
+  await page.getByText("Check your current password and try again.").waitFor();
+  await currentField.fill(password);
+  await click("Change password");
+  await page.getByText(/Password changed\./).waitFor();
+  assert.equal((await second.request.get(path + "/me")).status(), 401);
+  assert.equal((await ctx.get(path + "/me")).status(), 200);
+  assert.equal(
+    (await accountCall("/auth/login", { email, password })).status(),
+    401,
+  );
+  assert.equal(
+    (
+      await accountCall("/auth/login", { email, password: replacement })
+    ).status(),
+    200,
+  );
+  await second.clearCookies();
   const recovery = await request("/account/recovery", {});
   assert.equal(recovery.status(), 201);
   const reset = {
@@ -1182,18 +1216,30 @@ try {
     password: randomBytes(24).toString("hex"),
     proof: (await recovery.json()).proof,
   };
-  assert.equal((await accountCall("/auth/recover", reset)).status(), 200);
+  const forgot = await second.newPage();
+  await forgot.goto(base);
+  await forgot.getByRole("button", { name: "Forgot password?" }).click();
+  await forgot.getByLabel("Recovery code", { exact: true }).fill(reset.proof);
+  await forgot.getByLabel("Email address").fill(email);
+  await forgot.getByLabel("New password", { exact: true }).fill(reset.password);
+  await forgot
+    .getByLabel("Confirm new password", { exact: true })
+    .fill(replacement);
+  await forgot.getByRole("button", { name: "Reset and sign in" }).click();
+  await forgot.getByText("New passwords don’t match.").waitFor();
+  await forgot
+    .getByLabel("Confirm new password", { exact: true })
+    .fill(reset.password);
+  await forgot.getByRole("button", { name: "Reset and sign in" }).click();
+  await forgot.getByRole("button", { name: "Account", exact: true }).waitFor();
+  assert.equal((await second.request.get(path + "/me")).status(), 200);
   assert.equal((await ctx.get(path + "/me")).status(), 401);
   assert.equal((await accountCall("/auth/recover", reset)).status(), 403);
   assert.equal(
-    (await accountCall("/auth/login", { email, password })).status(),
-    401,
-  );
-  assert.equal(
     (
-      await accountCall("/auth/login", { email, password: reset.password })
+      await accountCall("/auth/login", { email, password: replacement })
     ).status(),
-    200,
+    401,
   );
   console.log(
     "Second device sign-out, one-time recovery and password change passed",

@@ -56,7 +56,8 @@ Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on th
 
 ## Using this build
 
-- Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Use a recovery code** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
+- Under **Account → Change password**, enter your current password, then enter and confirm a different password of 12–128 characters. Other sessions, recovery codes and backup devices are revoked. Create a fresh code and reconnect backups.
+- Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Forgot password?** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
 - In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
 - Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Text search covers 30 days by default. Choose 90 or 365 days to look further back. The date selector applies only when you enter text. Staff can filter by assignee or find unassigned work. Exports can contain personal data.
 - **Alerts** and **Safety Net** are optional. The [operations guide](../OPERATIONS.md) covers notification setup, the response mirror and encrypted installation snapshots. The snapshot tool pauses intake during capture. Its restore target is an isolated offline SQLite file.

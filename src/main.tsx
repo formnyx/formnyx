@@ -243,8 +243,13 @@ function SignIn({
               fail("");
               const data = Object.fromEntries(new FormData(e.currentTarget));
               try {
-                if (recover) await api("/auth/recover", "POST", data);
-                else if (claim) await api("/setup/claim", "POST", data);
+                if (recover) {
+                  if (data.password !== data.confirmPassword)
+                    throw new Error("New passwords don’t match.");
+                  delete data.confirmPassword;
+                  data.proof = String(data.proof).trim();
+                  await api("/auth/recover", "POST", data);
+                } else if (claim) await api("/setup/claim", "POST", data);
                 else if (join)
                   await api("/auth/join", "POST", { ...data, proof: invite });
                 if (!claim && !current)
@@ -320,7 +325,7 @@ function SignIn({
                 {claim
                   ? "Claim this installation with your bootstrap secret and create the owner account."
                   : recover
-                    ? "Enter your saved code and a new password. This consumes the code, ends all sessions and revokes your backup devices."
+                    ? "Enter your email and the one-time code you saved in Account. Resetting signs out all devices and disconnects backups. Save a new code after signing in."
                     : "Sign in to access your forms and responses."}
               </p>
             )}
@@ -364,13 +369,16 @@ function SignIn({
                   />
                 </label>
                 <label>
-                  {passwordSetup
-                    ? "Owner setup password"
-                    : claim || join || recover
-                      ? "Password (at least 12 characters)"
-                      : "Password"}
+                  {recover
+                    ? "New password"
+                    : passwordSetup
+                      ? "Owner setup password"
+                      : claim || join || recover
+                        ? "Password (at least 12 characters)"
+                        : "Password"}
                   <input
                     type="password"
+                    key={recover ? "reset" : "login"}
                     name="password"
                     minLength={12}
                     maxLength={128}
@@ -389,7 +397,41 @@ function SignIn({
                     }
                   />
                 </label>
+                {recover && (
+                  <label>
+                    Confirm new password
+                    <input
+                      type="password"
+                      name="confirmPassword"
+                      autoComplete="new-password"
+                      required
+                      minLength={12}
+                      maxLength={128}
+                    />
+                  </label>
+                )}
               </>
+            )}
+            {passwordSetup && (
+              <details>
+                <summary>Forgot your setup password?</summary>
+                <p>
+                  Before the first signup, replace OWNER_SETUP_PASSWORD in your
+                  Worker’s Settings → Variables and Secrets and deploy the
+                  change.
+                </p>
+              </details>
+            )}
+            {recover && (
+              <details>
+                <summary>Don’t have a code?</summary>
+                <p>
+                  If you’re still signed in on another device, try Account →
+                  Create recovery code. Without a saved code or an eligible
+                  session, you can’t reset by email or use the deployment
+                  password.
+                </p>
+              </details>
             )}
             {error && (
               <div role="alert" className="error">
@@ -418,10 +460,15 @@ function SignIn({
                 type="button"
                 onClick={() => {
                   fail("");
+                  history.replaceState(
+                    null,
+                    "",
+                    recover ? "/login" : "/recover",
+                  );
                   reset(!recover);
                 }}
               >
-                {recover ? "Back to sign in" : "Use a recovery code"}
+                {recover ? "Back to sign in" : "Forgot password?"}
               </button>
             )}
             {invitation && (

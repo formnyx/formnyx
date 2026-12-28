@@ -5,6 +5,8 @@ export function Account() {
   const [created, set] = useState<number | null>();
   const [code, show] = useState("");
   const [result, say] = useState("");
+  const [passwordError, fail] = useState("");
+  const [changed, done] = useState(false);
   const [busy, wait] = useState(false);
   useEffect(() => {
     api<{ created: number | null }>("/account")
@@ -29,6 +31,7 @@ export function Account() {
         {},
       );
       if (action === "recovery") {
+        done(false);
         show(r.proof);
         set(Date.now());
       } else say("Sessions revoked · " + r.revoked);
@@ -40,6 +43,89 @@ export function Account() {
   }
   return (
     <section className="panel stack">
+      <form
+        className="stack"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const { currentPassword, newPassword, confirmPassword } =
+            Object.fromEntries(new FormData(form));
+          done(false);
+          fail("");
+          if (newPassword !== confirmPassword)
+            return fail("New passwords don’t match.");
+          wait(true);
+          try {
+            await api("/account/password", "POST", {
+              currentPassword,
+              newPassword,
+            });
+            form.reset();
+            set(null);
+            show("");
+            say("");
+            done(true);
+          } catch (e) {
+            fail(message(e));
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        <h3>Change password</h3>
+        <p>
+          Changing your password signs out other devices, invalidates your
+          recovery code and disconnects backup devices.
+        </p>
+        <label>
+          Current password
+          <input
+            type="password"
+            autoComplete="current-password"
+            name="currentPassword"
+            required
+            maxLength={128}
+          />
+        </label>
+        <label>
+          New password
+          <input
+            type="password"
+            autoComplete="new-password"
+            name="newPassword"
+            placeholder="At least 12 characters"
+            required
+            minLength={12}
+            maxLength={128}
+          />
+        </label>
+        <label>
+          Confirm new password
+          <input
+            type="password"
+            autoComplete="new-password"
+            name="confirmPassword"
+            required
+            minLength={12}
+            maxLength={128}
+          />
+        </label>
+        {passwordError && (
+          <div role="alert" className="error">
+            {passwordError}
+          </div>
+        )}
+        <button className="primary" disabled={busy}>
+          Change password
+        </button>
+        {changed && (
+          <p role="status">
+            Password changed. Create a new recovery code below and reconnect any
+            backup devices.
+          </p>
+        )}
+      </form>
+      <hr />
       <h3>Account recovery</h3>
       <p>
         Use a single-use code to reset your password without email. Keep it

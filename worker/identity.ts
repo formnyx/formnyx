@@ -198,13 +198,18 @@ api.use("*", async (c, next) => {
   c.set("owner", row.owner);
   if (
     c.req.path.includes("/auth/") ||
+    c.req.path.endsWith("/account/password") ||
     c.req.path.endsWith("/setup/claim") ||
     c.req.path.endsWith("/setup/verify") ||
     c.req.path.endsWith("/invitations/preview")
   ) {
     const { success } = await c.env.AUTH_RATE.limit({
       key:
-        (c.req.path.endsWith("/invitations/preview") ? "invite-preview:" : "") +
+        (c.req.path.endsWith("/invitations/preview")
+          ? "invite-preview:"
+          : c.req.path.endsWith("/account/password")
+            ? "password-change:"
+            : "") +
         row.instance +
         ":" +
         (c.req.header("cf-connecting-ip") || "local"),
@@ -442,7 +447,12 @@ api.post("/auth/recover", async (c) => {
     await hash(proof),
     email.toLowerCase(),
   ).first<{ user: string }>();
-  if (!person) throw new Problem(403, "INVALID_RECOVERY_CODE");
+  if (!person)
+    throw new Problem(
+      403,
+      "INVALID_RECOVERY_CODE",
+      "Check your email and recovery code. Each code can be used only once.",
+    );
   // Keep the library token server-side. Only a high-entropy, single-use offline code opens this path.
   let token = "";
   const a = await auth(c, (user, value) => {
@@ -474,6 +484,42 @@ api.get("/account", async (c) => {
     c.get("user"),
   ).first();
   return c.json(row);
+});
+api.post("/account/password", async (c) => {
+  const input = z
+    .object({
+      currentPassword: z.string().min(1).max(128),
+      newPassword: z.string().min(12).max(128),
+    })
+    .strict()
+    .parse(await body(c));
+  if (input.currentPassword === input.newPassword)
+    throw new Problem(422, "SAME_PASSWORD", "Choose a different password.");
+  // The password_replaced trigger invalidates all old sessions and recovery
+  // credentials. Better Auth issues a replacement cookie for this browser.
+  const result = await (
+    await auth(c)
+  ).api.changePassword({
+    headers: c.req.raw.headers,
+    body: { ...input, revokeOtherSessions: true },
+    asResponse: true,
+  });
+  if (!result.ok) {
+    if (result.status === 400)
+      throw new Problem(
+        400,
+        "INVALID_PASSWORD",
+        "Check your current password and try again.",
+      );
+    throw new Problem(
+      503,
+      "PASSWORD_CHANGE_FAILED",
+      "Could not change your password. Sign in again and retry.",
+    );
+  }
+  for (const cookie of result.headers.getSetCookie())
+    c.header("Set-Cookie", cookie, { append: true });
+  return c.json({ ok: true });
 });
 api.post("/account/recovery", async (c) => {
   fresh(c);
