@@ -138,11 +138,26 @@ try {
   const proof = link.split("=")[1];
   assert.ok(!(await page.content()).includes(proof));
   assert.equal(await page.getByLabel("Password").count(), 0);
+  // Simulate clipboard permission outcomes without touching the system clipboard.
+  const quick = await browser.newPage();
+  await quick.goto(base);
+  await quick.evaluate((value) => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { readText: async () => value },
+    });
+  }, link);
+  await quick.getByRole("button", { name: "Paste and verify" }).click();
+  await quick.getByText("Cloudflare ownership verified").waitFor();
+  assert.equal(quick.url(), base + "/setup");
+  assert.ok(!(await quick.content()).includes(proof));
+  await quick.close();
   const fallback = await browser.newPage();
   await fallback.goto(base);
-  await fallback
-    .getByRole("button", { name: "Paste a link or use a backup code" })
-    .click();
+  await fallback.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined });
+  });
+  await fallback.getByRole("button", { name: "Paste and verify" }).click();
+  await fallback.getByText(/Clipboard access is unavailable/).waitFor();
   await fallback
     .getByLabel("Private link or backup code")
     .fill("https://fallback.example/setup#verify=" + proof);

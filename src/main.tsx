@@ -27,6 +27,19 @@ function VerifyOwner({ studio }: { studio?: string }) {
   const [error, fail] = useState(""),
     [busy, wait] = useState(false);
   const [manual, showManual] = useState(false);
+  async function pasteLink() {
+    wait(true);
+    fail("");
+    try {
+      await verify(await navigator.clipboard.readText());
+    } catch {
+      wait(false);
+      showManual(true);
+      fail(
+        "Clipboard access is unavailable. Paste your private link in the field below.",
+      );
+    }
+  }
   async function verify(value: string) {
     wait(true);
     fail("");
@@ -76,8 +89,8 @@ function VerifyOwner({ studio }: { studio?: string }) {
       </div>
       <h2>Connect your workspace</h2>
       <p>
-        This is a new installation. Verify you manage this Worker before
-        creating the first account. No email will be sent.
+        Use a private Cloudflare link to create the first account. This keeps
+        anyone else who visits this address from claiming your workspace.
       </p>
       <a
         className="studio-link"
@@ -95,16 +108,16 @@ function VerifyOwner({ studio }: { studio?: string }) {
           </li>
         )}
         <li>
-          Select <code>formnyx_setup</code> in the table list.
+          Open the <code>formnyx_setup</code> table.
         </li>
         <li>
-          Copy the value under <code>setup_link</code>. Paste it below or open
-          it in a new tab.
+          Open <code>setup_link</code> to continue, or copy it and tap
+          <b> Paste and verify</b> here.
         </li>
       </ol>
       <small>
-        The link is private and lasts 15 minutes. Refresh both tabs if it
-        expires.
+        Keep this link private. It expires in 15 minutes. Refresh this page,
+        then Studio, for a new link.
       </small>
       {busy ? (
         <p role="status">Verifying your link…</p>
@@ -117,6 +130,7 @@ function VerifyOwner({ studio }: { studio?: string }) {
               autoComplete="off"
               name="proof"
               placeholder="Paste from Cloudflare Studio"
+              autoFocus
               required
               maxLength={400}
             />
@@ -126,9 +140,18 @@ function VerifyOwner({ studio }: { studio?: string }) {
           </button>
         </>
       ) : (
-        <button type="button" onClick={() => showManual(true)}>
-          Paste a link or use a backup code
-        </button>
+        <>
+          <button type="button" onClick={pasteLink}>
+            Paste and verify <ArrowRight />
+          </button>
+          <button
+            className="link"
+            type="button"
+            onClick={() => showManual(true)}
+          >
+            Enter manually
+          </button>
+        </>
       )}
       {error && (
         <div role="alert" className="error">

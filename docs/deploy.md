@@ -39,7 +39,7 @@ Cloudflare hosts the [deployment screen](https://developers.cloudflare.com/worke
 ## Create your workspace
 
 1. Click **Open Cloudflare Studio**. If the dashboard asks, select the account you used to deploy. You can also open [D1](https://dash.cloudflare.com/?to=/:account/workers/d1/), choose the database listed under your Worker’s **Bindings → DB** and open **Studio**.
-2. Select the **formnyx_setup** table. Open the **setup_link** on your deployed domain or copy it into **Paste a link or use a backup code**. Keep the link private. It expires in 15 minutes.
+2. Select the **formnyx_setup** table. Open the **setup_link** on your deployed domain or copy it and click **Paste and verify** on the setup page. If clipboard access is blocked, paste the link manually and choose **Continue**. Keep the link private. It expires in 15 minutes.
 3. After you see **Cloudflare ownership verified**, enter your name, email and a password of at least 12 characters. Choose **Create workspace**. The link and backup code are deleted. Future visits use your usual email and password.
 
 If an older installation still shows **Owner code**, use the **code** value in the same table. Never send your private link or code to another person.
