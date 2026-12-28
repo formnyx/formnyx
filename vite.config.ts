@@ -10,6 +10,9 @@ export default defineConfig({
       config: process.env.FORMNYX_TEST_STATE
         ? {
             vars: {
+              ...(process.env.FORMNYX_TEST_PASSWORD
+                ? { OWNER_SETUP_PASSWORD: process.env.FORMNYX_TEST_PASSWORD }
+                : {}),
               FORMNYX_SETUP_KEY: randomBytes(32).toString("base64url"),
               FORMNYX_D1_ID: "12345678-1234-1234-1234-123456789abc",
             },

@@ -39,6 +39,9 @@ execFileSync(
   ],
   { stdio: "pipe" },
 );
+const password = randomBytes(24).toString("hex");
+const passwordSetup = process.argv.includes("--password-setup");
+if (passwordSetup) process.env.FORMNYX_TEST_PASSWORD = password;
 const port = 5273,
   base = "http://127.0.0.1:" + port;
 const server = await createServer({
@@ -79,7 +82,7 @@ try {
     }
     throw Error("Missing local D1 setup table");
   }
-  const password = randomBytes(24).toString("hex");
+
   const email = "owner@example.org";
   const click = async (name) =>
     page.getByRole("button", { name, exact: true }).click();
@@ -126,55 +129,71 @@ try {
     "Status",
     await (await fetch(base + "/api/v1/setup/status")).text(),
   );
-  await page.getByRole("heading", { name: "Connect your workspace" }).waitFor();
-  const studio = page.getByRole("link", { name: "Open Cloudflare Studio" });
-  await expect(studio).toHaveAttribute(
-    "href",
-    "https://dash.cloudflare.com/?to=/:account/workers/d1/databases/12345678-1234-1234-1234-123456789abc/studio",
-  );
-  await capture("setup", true);
-  const link = privateSetupLink();
-  assert.ok(link?.startsWith(base + "/setup#verify="));
-  const proof = link.split("=")[1];
-  assert.ok(!(await page.content()).includes(proof));
-  assert.equal(await page.getByLabel("Password").count(), 0);
-  // Simulate clipboard permission outcomes without touching the system clipboard.
-  const quick = await browser.newPage();
-  await quick.goto(base);
-  await quick.evaluate((value) => {
-    Object.defineProperty(navigator, "clipboard", {
-      value: { readText: async () => value },
+  if (passwordSetup) {
+    await page.getByLabel("Owner setup password").waitFor();
+    assert.equal(await page.locator("input[name=proof]").count(), 0);
+    assert.equal(privateSetupLink(), undefined);
+    await capture("password-setup", true);
+    await page.getByLabel("Your name").fill("Test Owner");
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Owner setup password").fill("incorrect-password");
+    await click("Create workspace");
+    await page.getByText(/Enter the owner setup password/).waitFor();
+  } else {
+    await page
+      .getByRole("heading", { name: "Connect your workspace" })
+      .waitFor();
+    const studio = page.getByRole("link", { name: "Open Cloudflare Studio" });
+    await expect(studio).toHaveAttribute(
+      "href",
+      "https://dash.cloudflare.com/?to=/:account/workers/d1/databases/12345678-1234-1234-1234-123456789abc/studio",
+    );
+    await capture("setup", true);
+    const link = privateSetupLink();
+    assert.ok(link?.startsWith(base + "/setup#verify="));
+    const proof = link.split("=")[1];
+    assert.ok(!(await page.content()).includes(proof));
+    assert.equal(await page.getByLabel("Password").count(), 0);
+    // Simulate clipboard permission outcomes without touching the system clipboard.
+    const quick = await browser.newPage();
+    await quick.goto(base);
+    await quick.evaluate((value) => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: { readText: async () => value },
+      });
+    }, link);
+    await quick.getByRole("button", { name: "Paste and verify" }).click();
+    await quick.getByText("Cloudflare ownership verified").waitFor();
+    assert.equal(quick.url(), base + "/setup");
+    assert.ok(!(await quick.content()).includes(proof));
+    await quick.close();
+    const fallback = await browser.newPage();
+    await fallback.goto(base);
+    await fallback.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined });
     });
-  }, link);
-  await quick.getByRole("button", { name: "Paste and verify" }).click();
-  await quick.getByText("Cloudflare ownership verified").waitFor();
-  assert.equal(quick.url(), base + "/setup");
-  assert.ok(!(await quick.content()).includes(proof));
-  await quick.close();
-  const fallback = await browser.newPage();
-  await fallback.goto(base);
-  await fallback.evaluate(() => {
-    Object.defineProperty(navigator, "clipboard", { value: undefined });
-  });
-  await fallback.getByRole("button", { name: "Paste and verify" }).click();
-  await fallback.getByText(/Clipboard access is unavailable/).waitFor();
-  await fallback
-    .getByLabel("Private link or backup code")
-    .fill("https://fallback.example/setup#verify=" + proof);
-  await fallback.getByRole("button", { name: "Continue" }).click();
-  await fallback.getByRole("alert").waitFor();
-  await fallback.getByLabel("Private link or backup code").fill(proof);
-  await fallback.getByRole("button", { name: "Continue" }).click();
-  await fallback.getByText("Cloudflare ownership verified").waitFor();
-  await fallback.close();
-  await page.reload();
-  await page.getByRole("heading", { name: "Connect your workspace" }).waitFor();
-  await page.goto(link);
-  await page.getByText("Cloudflare ownership verified").waitFor();
-  assert.equal(page.url(), base + "/setup");
-  assert.equal(await page.locator("input[name=proof]").count(), 0);
-  assert.ok(!(await page.content()).includes(proof));
-  await capture("verified", true);
+    await fallback.getByRole("button", { name: "Paste and verify" }).click();
+    await fallback.getByText(/Clipboard access is unavailable/).waitFor();
+    await fallback
+      .getByLabel("Private link or backup code")
+      .fill("https://fallback.example/setup#verify=" + proof);
+    await fallback.getByRole("button", { name: "Continue" }).click();
+    await fallback.getByRole("alert").waitFor();
+    await fallback.getByLabel("Private link or backup code").fill(proof);
+    await fallback.getByRole("button", { name: "Continue" }).click();
+    await fallback.getByText("Cloudflare ownership verified").waitFor();
+    await fallback.close();
+    await page.reload();
+    await page
+      .getByRole("heading", { name: "Connect your workspace" })
+      .waitFor();
+    await page.goto(link);
+    await page.getByText("Cloudflare ownership verified").waitFor();
+    assert.equal(page.url(), base + "/setup");
+    assert.equal(await page.locator("input[name=proof]").count(), 0);
+    assert.ok(!(await page.content()).includes(proof));
+    await capture("verified", true);
+  }
   await page.getByLabel("Your name").fill("Test Owner");
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Password").fill(password);
@@ -187,9 +206,26 @@ try {
       c.name.endsWith("formnyx-setup"),
     ),
   );
-  console.log(
-    "Private link, backup, verified signup, cleanup and login passed",
-  );
+  if (passwordSetup) {
+    const claim = await page.request.post(base + "/api/v1/setup/claim", {
+      headers: { origin: base },
+      data: { password, email },
+    });
+    assert.equal(claim.status(), 403);
+    const other = await browser.newPage();
+    await other.goto(base);
+    await other.getByLabel("Email address").fill(email);
+    await other.getByLabel("Password").fill(password);
+    await other.getByRole("button", { name: "Sign in", exact: true }).click();
+    await other.getByText("No forms yet").waitFor();
+    await other.close();
+    console.log(
+      "Password setup, rejection, claim lock and subsequent login passed",
+    );
+  } else
+    console.log(
+      "Private link, backup, verified signup, cleanup and login passed",
+    );
   await capture("dashboard", true);
   await click("New project");
   await page.getByLabel("Project name").waitFor();

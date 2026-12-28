@@ -12,7 +12,7 @@
     "build": "wrangler types && tsc && vite build",
     "test": "node --test tests/*.test.mjs",
     "check": "npm run check:docs && npm test && npm run build && wrangler deploy --dry-run",
-    "verify": "npm run check && python -m unittest discover -s tests -v && npm run test:site && npm run test:browser",
+    "verify": "npm run check && python -m unittest discover -s tests -v && npm run test:site && npm run test:browser && node tests/browser.mjs --password-setup",
     "deploy": "node scripts/deploy.mjs",
     "db:migrate": "wrangler d1 migrations apply DB --remote",
     "check:docs": "node scripts/check-docs.mjs"
@@ -66,6 +66,9 @@
   "private": true,
   "cloudflare": {
     "bindings": {
+      "OWNER_SETUP_PASSWORD": {
+        "description": "Choose a unique password (12–128 characters) for your Formnyx owner account. Save it and enter it on your first visit. Never use your Cloudflare password."
+      },
       "DB": {
         "description": "For a private copy, tick Create private Git repository above. Select Create new for a separate workspace. Formnyx can isolate a database claimed by another workers.dev site."
       },

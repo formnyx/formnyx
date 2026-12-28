@@ -187,7 +187,8 @@ function SignIn({
   info?: InviteInfo;
 }) {
   const automatic = mode === "auto";
-  const claim = mode === "claim" || automatic;
+  const passwordSetup = mode === "password";
+  const claim = mode === "claim" || automatic || passwordSetup;
   const invitation = !claim && !!invite;
   const [current, setCurrent] = useState(info?.signedIn);
   const [error, fail] = useState(""),
@@ -304,6 +305,11 @@ function SignIn({
                       : "Sign in with your existing Formnyx account to join."}
                 </p>
               </div>
+            ) : passwordSetup ? (
+              <p>
+                Use the owner password you chose when deploying Formnyx. You’ll
+                sign in with this email and password next time.
+              </p>
             ) : automatic ? (
               <div className="setup-guide">
                 <CircleCheck />
@@ -318,7 +324,7 @@ function SignIn({
                     : "Sign in to access your forms and responses."}
               </p>
             )}
-            {((claim && !automatic) || recover) && (
+            {((claim && !automatic && !passwordSetup) || recover) && (
               <label>
                 {recover ? "Recovery code" : "Bootstrap secret"}
                 <input
@@ -358,9 +364,11 @@ function SignIn({
                   />
                 </label>
                 <label>
-                  {claim || join || recover
-                    ? "Password (at least 12 characters)"
-                    : "Password"}
+                  {passwordSetup
+                    ? "Owner setup password"
+                    : claim || join || recover
+                      ? "Password (at least 12 characters)"
+                      : "Password"}
                   <input
                     type="password"
                     name="password"
@@ -368,14 +376,16 @@ function SignIn({
                     maxLength={128}
                     required
                     autoComplete={
-                      claim || join || recover
+                      (claim && !passwordSetup) || join || recover
                         ? "new-password"
                         : "current-password"
                     }
                     placeholder={
-                      claim || join || recover
-                        ? "Create a password"
-                        : "Enter your password"
+                      passwordSetup
+                        ? "Password from deployment"
+                        : claim || join || recover
+                          ? "Create a password"
+                          : "Enter your password"
                     }
                   />
                 </label>
@@ -451,11 +461,18 @@ function App() {
         claimed: boolean;
         staging: boolean;
         ownerCode?: boolean;
+        passwordSetup?: boolean;
+        invalidPasswordConfig?: boolean;
         verified?: boolean;
         studio?: string;
       }>("/setup/status");
       if (status.staging) document.body.classList.add("sandbox");
       if (!status.claimed) {
+        if (status.invalidPasswordConfig)
+          throw new Error(
+            "In Cloudflare, open this Worker’s Settings → Variables and Secrets. Replace OWNER_SETUP_PASSWORD with a unique password of 12–128 characters, deploy the change and try again.",
+          );
+        if (status.passwordSetup) return set("password");
         setStudio(status.studio);
         return set(
           !status.ownerCode ? "claim" : status.verified ? "auto" : "verify",

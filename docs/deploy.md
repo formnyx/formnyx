@@ -2,13 +2,13 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
 
-**No terminal or keys required.** Formnyx creates the private keys on the first deploy. For your first sign-in, open a private setup link from your Cloudflare dashboard. Anyone can visit a public Worker URL, so the link protects the first owner account. Start with fictional data during preview.
+**No terminal or keys required.** Formnyx creates the private keys on the first deploy. Choose a unique owner password during deployment. Only someone who knows it can create the first account. Start with fictional data during preview.
 
 ## Deploy
 
 1. Click **Deploy to Cloudflare** above. Connect GitHub and Cloudflare if asked. [Cloudflare’s deploy flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/) creates your own copy of the repository.
-2. Select **Create private Git repository** to keep your copy private. Choose a new Worker, D1 database and queue. Keep the suggested build and deploy commands, `npm run build` and `npm run deploy`. Confirm the deployment.
-3. Open the deployed site at the HTTPS address you plan to keep. The first visit creates your private setup link.
+2. Select **Create private Git repository** to keep your copy private. Choose a new Worker, D1 database and queue. Keep the suggested build and deploy commands, `npm run build` and `npm run deploy`. Set **OWNER_SETUP_PASSWORD** to a unique password of 12–128 characters. Save it in your password manager and confirm the deployment.
+3. Open the deployed site at the HTTPS address you plan to keep.
 
 ### Installing a second workspace
 
@@ -37,6 +37,16 @@ Cloudflare hosts the [deployment screen](https://developers.cloudflare.com/worke
 [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) gates traffic. To give someone inbox or form permissions, use [Formnyx Members](usage.md#invite-a-teammate) after setup. They do not need a separate deployment or GitHub access.
 
 ## Create your workspace
+
+1. Open the deployed site. Enter your name, email and the same **Owner setup password** you chose during deployment. Select **Create workspace**.
+2. Sign in from another browser to confirm your email and password work. Formnyx now uses the account password hash and rejects all further setup attempts.
+3. Remove only **OWNER_SETUP_PASSWORD** from the Worker's **Settings → Variables and Secrets** and deploy the change. Cloudflare retains this separate copy until removed, even if you change your account password. Keep all other Worker secrets. Removing the setup secret after signup does not affect sign-in.
+
+Forgot the password before signup? Replace **OWNER_SETUP_PASSWORD** with a new secret in the Worker settings and deploy the change. After signup, use account recovery instead. Never put a password in Git or in a plain-text variable.
+
+### Older installations and manual deployments
+
+If you see **Connect your workspace**, this installation uses a private link instead. An unclaimed Worker running the new code can switch to password setup by adding **OWNER_SETUP_PASSWORD** as a Worker secret and deploying the change.
 
 1. Click **Open Cloudflare Studio**. If the dashboard asks, select the account you used to deploy. You can also open [D1](https://dash.cloudflare.com/?to=/:account/workers/d1/), choose the database listed under your Worker’s **Bindings → DB** and open **Studio**.
 2. Select the **formnyx_setup** table. Open the **setup_link** on your deployed domain or copy it and click **Paste and verify** on the setup page. If clipboard access is blocked, paste the link manually and choose **Continue**. Keep the link private. It expires in 15 minutes.

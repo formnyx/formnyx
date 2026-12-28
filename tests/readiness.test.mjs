@@ -115,6 +115,20 @@ test("readiness agrees with setup, migrations and the claimed origin and key", a
       },
       env,
     );
+  env.OWNER_SETUP_PASSWORD = "short";
+  assert.equal((await status()).invalidPasswordConfig, true);
+  await denied(first);
+  env.OWNER_SETUP_PASSWORD = key();
+  assert.deepEqual(await status(), {
+    claimed: false,
+    staging: false,
+    ownerCode: false,
+    passwordSetup: true,
+    invalidPasswordConfig: false,
+  });
+  await denied(first);
+  assert.equal((await verify(first)).status, 403);
+  delete env.OWNER_SETUP_PASSWORD;
   await denied(undefined);
   assert.equal((await verify("incorrect")).status, 403);
   assert.equal((await verify(first, "https://alias.example.org")).status, 403);

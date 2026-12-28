@@ -27,9 +27,11 @@ assert.equal(
   pkg.scripts["db:migrate"],
   "wrangler d1 migrations apply DB --remote",
 );
-// Deploy to Cloudflare treats example environment files as required inputs.
-for (const file of [".dev.vars.example", ".env.example"])
-  assert.ok(!existsSync(file), file + " would introduce deployment prompts");
+if (!wrangler.d1_databases[0].database_id || existsSync(".dev.vars.example"))
+  assert.equal(read(".dev.vars.example").trim(), "OWNER_SETUP_PASSWORD=");
+assert.ok(pkg.cloudflare.bindings.OWNER_SETUP_PASSWORD.description);
+assert.equal(wrangler.vars?.OWNER_SETUP_PASSWORD, undefined);
+assert.ok(!existsSync(".env.example"));
 for (const name of [
   "APP_MASTER_KEY",
   "BOOTSTRAP_SECRET",

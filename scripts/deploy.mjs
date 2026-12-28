@@ -104,7 +104,7 @@ export function deploy(run, databaseId, resources) {
       if (markers.length) databaseId = resources.select(markers[0].name).id;
       return true;
     }
-    if (bindings.length)
+    if (bindings.some((b) => b.name !== "OWNER_SETUP_PASSWORD"))
       throw Error(
         "Existing Worker has secrets but no APP_MASTER_KEY. Check the target and restore the original key.",
       );
@@ -197,7 +197,7 @@ export function deploy(run, databaseId, resources) {
     );
     run([...publish(), "--secrets-file", file]);
     console.log(
-      "Open the deployed site to verify ownership and create your account.",
+      "Open your deployed site to create your account. Use the owner password you chose during deployment if prompted.",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

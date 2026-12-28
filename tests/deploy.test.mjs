@@ -204,3 +204,10 @@ test("unknown tables block migrations", (t) => {
   assert.throws(() => deploy(run), /Create new/);
   assert.equal(calls.length, 2);
 });
+
+test("wizard owner password is retained while generating independent internal keys", (t) => {
+  const target = install(t, ["OWNER_SETUP_PASSWORD"]);
+  deploy(target.run);
+  assert.ok(target.cleaned());
+  assert.ok(target.calls.at(-1).includes("--keep-vars"));
+});

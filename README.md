@@ -10,7 +10,7 @@ Already installed? [Update your existing Worker](docs/updates.md) from the owner
 
 1. Choose **Create private Git repository** in Cloudflare to keep your copy private.
 2. Give the project a unique name. Create a new D1 database and queue. For public forms, leave Cloudflare Access off or choose **Previews only**.
-3. After deployment, open your site and follow the private link in D1 Studio to prove ownership. Formnyx generates the keys for you.
+3. Choose a unique **OWNER_SETUP_PASSWORD** (12–128 characters) in Cloudflare. Open your deployed site and enter your name, email and that same password. [Remove the setup secret after signup](docs/deploy.md#create-your-workspace).
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx) · [See every setup setting](docs/deploy.md#cloudflare-settings)
 

@@ -23,6 +23,7 @@ declare global {
     BOOTSTRAP_SECRET: string;
     APP_MASTER_KEY: string;
     FORMNYX_SETUP_KEY?: string;
+    OWNER_SETUP_PASSWORD?: string;
     FORMNYX_D1_ID?: string;
     STAGING?: string;
   }
@@ -31,6 +32,15 @@ const valid = (s: string) =>
   typeof s === "string" && /^[A-Za-z0-9_-]{43}$/.test(s);
 const equal = (a: string, b: string) =>
   valid(a) && valid(b) && timingSafeEqual(utf8.encode(a), utf8.encode(b));
+// A configured password takes precedence over every legacy claim path.
+function passwordMatches(c: C, input: string) {
+  const expected = c.env.OWNER_SETUP_PASSWORD;
+  if (!expected || expected.trim().length < 12 || expected.length > 128)
+    return false;
+  const digest = (value: string) =>
+    createHmac("sha256", c.env.APP_MASTER_KEY).update(value).digest();
+  return timingSafeEqual(digest(expected), digest(input));
+}
 const setupKey = (env: Env) =>
   env.FORMNYX_SETUP_KEY ?? env.BOOTSTRAP_SECRET ?? "";
 
@@ -214,6 +224,7 @@ api.post("/setup/verify", async (c) => {
     .parse(await body(c));
   if (
     c.get("owner") ||
+    c.env.OWNER_SETUP_PASSWORD !== undefined ||
     !c.env.FORMNYX_SETUP_KEY ||
     !(await validOwnerProof(c, proof))
   )
@@ -231,6 +242,16 @@ api.get("/setup/status", async (c) => {
   const claimed = !!c.get("owner");
   const ownerCode = !claimed && !!c.env.FORMNYX_SETUP_KEY;
   const status = { claimed, staging: c.env.STAGING === "true", ownerCode };
+  if (!claimed && c.env.OWNER_SETUP_PASSWORD !== undefined) {
+    const password = c.env.OWNER_SETUP_PASSWORD;
+    return c.json({
+      ...status,
+      ownerCode: false,
+      passwordSetup: true,
+      invalidPasswordConfig:
+        password.trim().length < 12 || password.length > 128,
+    });
+  }
   if (!ownerCode) return c.json(status);
   await issueOwnerCode(c);
   const verified = await validOwnerProof(c, getCookie(c, cookieName(c)) || "");
@@ -247,7 +268,20 @@ api.post("/setup/claim", async (c) => {
   const proof =
     data.proof ??
     (c.env.FORMNYX_SETUP_KEY ? getCookie(c, cookieName(c)) : undefined);
-  if (c.get("owner") || !(await validOwnerProof(c, proof || "")))
+  if (c.get("owner"))
+    throw new Problem(
+      403,
+      "INVALID_PROOF",
+      "This workspace already has an owner. Sign in instead.",
+    );
+  if (c.env.OWNER_SETUP_PASSWORD !== undefined) {
+    if (!passwordMatches(c, data.password))
+      throw new Problem(
+        403,
+        "INVALID_PROOF",
+        "Enter the owner setup password you chose when deploying Formnyx.",
+      );
+  } else if (!(await validOwnerProof(c, proof || "")))
     throw new Problem(
       403,
       "INVALID_PROOF",
