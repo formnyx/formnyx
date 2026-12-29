@@ -1,3 +1,4 @@
+import { audit } from "./accessibility.mjs";
 import { chromium } from "@playwright/test";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
@@ -34,6 +35,7 @@ try {
       true,
       "Page overflows at " + width,
     );
+    if (width === 1366) await audit(page, "desktop site");
     await page.getByRole("button", { name: /Try a sample/ }).click();
     await page
       .getByRole("heading", { name: "Team inbox", exact: true })
@@ -74,6 +76,7 @@ try {
   await page.locator(".statement").scrollIntoViewIfNeeded();
   await page.locator(".statement:not(.waiting) h2 span").first().waitFor();
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await audit(page, "project site");
   assert.deepEqual(requests, []);
   console.log("Five widths, deployment target and local-only demo passed.");
   if (process.argv.includes("--cover")) {

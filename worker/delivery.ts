@@ -53,7 +53,10 @@ api.get(base, async (c) => {
     ),
     sql(
       c,
-      `SELECT id,channel,state,created,tested,project,secret FROM destinations WHERE project=? AND ${allowed("destinations.project")} AND state!='disabled'`,
+      `SELECT id,channel,state,created,tested,project,secret,
+        (SELECT attempts FROM email_confirmations WHERE destination=destinations.id) AS attempts,
+        (SELECT expires FROM email_confirmations WHERE destination=destinations.id) AS expires
+        FROM destinations WHERE project=? AND ${allowed("destinations.project")} AND state!='disabled'`,
       ...scope(c),
     ),
     sql(
@@ -76,6 +79,8 @@ api.get(base, async (c) => {
         targets.results as (Destination & {
           created: number;
           tested: number;
+          attempts: number | null;
+          expires: number | null;
           state: string;
         })[]
       ).map(async (row) => {
@@ -91,6 +96,12 @@ api.get(base, async (c) => {
           return {
             ...item,
             provider: config.provider,
+            ...(config.provider === "native" && !nativeAllowed(c.env, config)
+              ? { unavailable: true }
+              : {}),
+            ...(state === "tested"
+              ? { expires: row.expires, attempts: row.attempts }
+              : {}),
             recipient: name[0] + "•••@" + domain,
           };
         } catch {

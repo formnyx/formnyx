@@ -62,6 +62,19 @@ test("readiness agrees with setup, migrations and the claimed origin and key", a
   await check(false);
   env.APP_MASTER_KEY = master;
   const code = () => db.prepare("SELECT code FROM formnyx_setup").get()?.code;
+  const throttled = await app.request(
+    origin + "/api/v1/auth/login",
+    {
+      method: "POST",
+      headers: { origin },
+    },
+    { ...env, AUTH_RATE: { limit: async () => ({ success: false }) } },
+  );
+  assert.equal(throttled.status, 429);
+  assert.equal(throttled.headers.get("retry-after"), "60");
+  const failure = (await throttled.json()).error;
+  assert.equal(failure.code, "RATE_LIMITED");
+  assert.match(failure.message, /Wait one minute/);
   const status = async () => {
     const response = await app.request(
       origin + "/api/v1/setup/status",

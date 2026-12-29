@@ -14,7 +14,6 @@ const managed = [
   "site",
   "docs",
   "index.html",
-
   "package-lock.json",
   "vite.config.ts",
   "tsconfig.json",
@@ -48,16 +47,53 @@ if (!seed)
   throw Error(
     "Your code differs from the official template. No changes made. Merge manually.",
   );
-for (const file of ["formnyx.lock", ".github/workflows/formnyx-update.yml"]) {
-  if (git("ls-files", file))
-    throw Error("Updater already present. Use Updates or review manually.");
+const workflow = ".github/workflows/formnyx-update.yml";
+for (const file of ["formnyx.lock", workflow]) {
+  if (git("diff", "--name-only", seed, "HEAD", "--", file))
+    throw Error("Custom update files. Review manually.");
 }
-const updated = config.includes('"/app/*"')
-  ? config
-  : config.replace('"/app",', '"/app", "/app/*",');
-if (!updated.includes('"/app/*"'))
+if (
+  git(
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "--diff-filter=MD",
+    seed,
+    source,
+    "--",
+    "migrations",
+  )
+)
+  throw Error("Historical migration changed. Review manually.");
+const routes = settings.assets?.run_worker_first;
+if (!Array.isArray(routes) || !routes.includes("/app"))
   throw Error("Review the Worker asset routing manually.");
-git("switch", "-c", "install-formnyx-updates");
+let updated = config;
+if (!routes.includes("/app/*"))
+  updated = updated.replace('"/app"', '"/app", "/app/*"');
+// Preserve restricted sender and recipient lists on existing bindings.
+const mail = settings.send_email ?? [];
+if (!Array.isArray(mail) || mail.filter((x) => x.name === "EMAIL").length > 1)
+  throw Error("Review the Worker email bindings manually.");
+if (!mail.some((x) => x.name === "EMAIL")) {
+  updated = settings.send_email
+    ? updated.replace(
+        /"send_email"\s*:\s*\[/,
+        '"send_email": [{ "name": "EMAIL" },',
+      )
+    : updated.replace(
+        /"d1_databases"\s*:/,
+        '"send_email": [{ "name": "EMAIL" }],\n  "d1_databases":',
+      );
+}
+const checked = JSON.parse(updated.replace(/,(\s*[}\]])/g, "$1"));
+if (
+  !checked.assets.run_worker_first.includes("/app/*") ||
+  !checked.send_email?.some((x) => x.name === "EMAIL")
+)
+  throw Error("Review dashboard routing and email bindings manually.");
+const branch = "install-formnyx-updates-" + source.slice(0, 8);
+git("switch", "-c", branch);
 git(
   "restore",
   "--source=" + source,
@@ -77,5 +113,5 @@ git("add", "package.json");
 writeFileSync("wrangler.jsonc", updated);
 git("add", "wrangler.jsonc");
 console.log(
-  "Upgrade staged on install-formnyx-updates. Review git diff --cached before committing. Nothing was pushed.",
+  `Upgrade staged on ${branch}. Review git diff --cached before committing. Nothing was pushed.`,
 );

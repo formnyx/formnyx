@@ -3,12 +3,12 @@
   const form = document.querySelector("main form");
   if (!form || !window.fetch || !window.AbortController || !crypto.randomUUID)
     return;
-  const submit = form.querySelector("button");
+  const submit = document.querySelector("main form button");
   const cancel = document.getElementById("stop");
   const status = document.getElementById("result");
   const nonce = document.querySelector('input[name="_form_nonce"]');
   const originalLabel = submit.textContent;
-  const endpoint = form.getAttribute("action");
+  const endpoint = Element.prototype.getAttribute.call(form, "action");
   let pending,
     previous,
     saved = false,
@@ -36,7 +36,9 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) pending?.abort();
   });
-  form.addEventListener("submit", async (e) => {
+  // A valid field name can shadow a form method (for example, "querySelector").
+  document.addEventListener("submit", async (e) => {
+    if (e.target !== form) return;
     e.preventDefault();
     if (pending || saved) return;
     if (Date.now() < next) {
@@ -64,9 +66,15 @@
     submit.disabled = true;
     cancel.hidden = false;
     const inputs = Array.from(
-      form.querySelectorAll("input,textarea,select"),
+      document.querySelectorAll("main form :is(input,textarea,select)"),
     ).filter((el) => !el.disabled);
-    inputs.forEach((el) => (el.disabled = true));
+    for (const input of inputs) {
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+      input.disabled = true;
+    }
+    document.querySelectorAll(".field-error").forEach((el) => el.remove());
+    let firstInvalid;
     try {
       for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
         say(attempt === 0 ? "Sending…" : "Retrying…");
@@ -99,7 +107,7 @@
         ) {
           saved = true;
           previous = null;
-          form.hidden = true;
+          Element.prototype.setAttribute.call(form, "hidden", "");
           say(status.dataset.success);
           status.focus();
           return;
@@ -110,14 +118,39 @@
           res.status < 500 &&
           ![408, 429].includes(res.status)
         ) {
-          if (res.status === 422) previous = null;
+          if (res.status === 422) {
+            previous = null;
+            for (const [name, message] of Object.entries(
+              body?.error?.fields ?? {},
+            )) {
+              const group = inputs.filter(
+                (el) => el.name === name && el.type !== "hidden" && !el.hidden,
+              );
+              if (!group.length) continue;
+              const input = group[0];
+              const error = document.createElement("small");
+              error.id = "error-" + name;
+              error.className = "field-error";
+              error.textContent = message;
+              (
+                input.closest("fieldset") ||
+                input.closest("label") ||
+                input
+              ).after(error);
+              for (const control of group) {
+                control.setAttribute("aria-invalid", "true");
+                control.setAttribute("aria-describedby", error.id);
+              }
+              firstInvalid ??= input;
+            }
+          }
           say(
             [
               body?.error?.message || "Check your response and try again.",
               ...Object.values(body?.error?.fields ?? {}),
             ].join(" "),
           );
-          status.focus();
+          if (!firstInvalid) status.focus();
           return;
         }
         if (signal.aborted) break;
@@ -149,6 +182,7 @@
       submit.disabled = false;
       submit.textContent = previous ? "Retry" : originalLabel;
       inputs.forEach((el) => (el.disabled = false));
+      firstInvalid?.focus();
     }
   });
 })();

@@ -56,6 +56,8 @@ test("A pinned update preserves the installation config and rejects custom sourc
     write(file, "data");
   write("package.json", '{"name":"formnyx","type":"module"}');
   write("wrangler.jsonc", "template");
+  mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+  write(".github/workflows/formnyx-update.yml", "workflow");
   const shared = readFileSync("shared/update.ts", "utf8");
   const script = resolve("scripts/update.mjs");
   write("scripts/update.mjs", readFileSync(script));
@@ -67,6 +69,7 @@ test("A pinned update preserves the installation config and rejects custom sourc
     stage();
     run(process.execPath, "scripts/update.mjs", "--prepare-release");
     commit(version);
+    run(process.execPath, "scripts/update.mjs", "--check-release");
   }
   release("0.1.0");
   const first = git("rev-parse", "HEAD");
@@ -98,6 +101,53 @@ test("A pinned update preserves the installation config and rejects custom sourc
   git("switch", "-c", "custom", first);
   write("src/fixture", "my changes");
   commit("custom");
+  assert.throws(
+    () => run(process.execPath, "scripts/update.mjs", "--check-release"),
+    /Stale formnyx.lock/,
+  );
   assert.throws(apply, /Local changes detected/);
   assert.equal(git("show", "HEAD:src/fixture"), "my changes");
+
+  // Rehearse the reviewed upgrade from a different installation repository.
+  const installer = resolve("scripts/install-updates.mjs");
+  for (const email of [
+    undefined,
+    [{ name: "OTHER" }],
+    [{ name: "EMAIL", destination_address: "owner@example.org" }],
+  ]) {
+    const copy = mkdtempSync(join(tmpdir(), "formnyx-install-"));
+    t.after(() => rmSync(copy, { recursive: true, force: true }));
+    git("clone", "--quiet", "-b", "main", dir, copy);
+    const local = (...args) => git("-C", copy, ...args);
+    local("switch", "-C", "main", first);
+    local("config", "user.name", "Fixture");
+    local("config", "user.email", "test@example.org");
+    const settings = {
+      name: "personal",
+      assets: { run_worker_first: ["/app", "/invite"] },
+      d1_databases: [{ binding: "DB", database_id: "original" }],
+      queues: { producers: [{ binding: "JOBS", queue: "original" }] },
+      send_email: email,
+    };
+    writeFileSync(join(copy, "wrangler.jsonc"), JSON.stringify(settings));
+    local("commit", "-am", "Install");
+    local("fetch", "origin", "main");
+    execFileSync(process.execPath, [installer], { cwd: copy, stdio: "pipe" });
+    assert.equal(
+      local("branch", "--show-current"),
+      "install-formnyx-updates-" + revision.slice(0, 8),
+    );
+    const updated = JSON.parse(
+      local("show", ":wrangler.jsonc").replace(/,(\s*[}\]])/g, "$1"),
+    );
+    assert.deepEqual(updated, {
+      ...settings,
+      assets: { run_worker_first: ["/app", "/app/*", "/invite"] },
+      send_email:
+        email?.[0].name === "EMAIL"
+          ? email
+          : [{ name: "EMAIL" }, ...(email ?? [])],
+    });
+    assert.equal(local("show", ":src/fixture"), "new");
+  }
 });

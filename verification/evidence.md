@@ -117,3 +117,11 @@ Ran `npm run verify` in an isolated Windows working copy with `BROWSER_CHANNEL=c
 - Re-ran `python -m unittest discover -s tests -v` with age 1.4.0 after adding a schema 11 restore fixture. All seven tests passed, including restore of both 11 and 12 and refusal to pause for an oversized estimate.
 - A 390 px screenshot revealed a clipped export button. After changing the layout, `npm run test:browser` passed with an additional internal-width assertion at 320, 390, 768 and 1024 px. Reviewed the corrected 390 px screenshot. TypeScript and documentation checks passed.
 - The recovery preflight is an estimate. Live provider verification, production load, accessibility conformance and an uninterrupted backup protocol remain unverified.
+
+## 29 December 2026 · Free installation and upgrade rehearsal
+
+- Deployed a disposable Worker with separate D1 and Queue resources via Wrangler. Chrome initially received 404s for a stylesheet and setup request. D1 confirmed no owner had been reserved. After replacing the temporary password and waiting, Chrome created an owner, published a contact form, submitted from a mobile viewport, confirmed a single inbox entry, checked the email binding and signed out and back in.
+- A repeat deployment found no pending migrations. D1 still showed a claimed installation, one form and one response. The most recent recorded queue probe had a receipt. Removed the disposable Worker, queue consumer, queue and database.
+- In a separate sandbox, a cross-origin multipart submission produced one entry. Checked mobile filters and revoked an unsent viewer invitation. No production data was used.
+- A local upgrade rehearsal from an older installation retained resource identities and added dashboard routing and the EMAIL binding. An isolated schema 11 fixture retained 10,000 responses through migration 12. A simulated 117-job backlog recovered in groups of 50, 50 and 17. These fixtures do not measure production throughput.
+- The first-run regression test simulates the missing API routes. It cannot establish how long a new deployment will take to serve all assets. Automated accessibility scans cover selected states only. The Cloudflare dashboard seed flow, real inbox delivery and production rollback still need separate verification.

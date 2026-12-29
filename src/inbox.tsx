@@ -41,6 +41,15 @@ export function Inbox({
     [err, error] = useState(""),
     [tick, reload] = useState(0),
     [loading, wait] = useState(true);
+  const [expanded, expand] = useState(false);
+  const filterCount = [
+    view !== "all",
+    days !== "30",
+    form,
+    assignee,
+    status,
+    tag,
+  ].filter(Boolean).length;
   const staff = project.role !== "viewer",
     params = new URLSearchParams({
       view,
@@ -281,7 +290,7 @@ export function Inbox({
           </form>
         )}
       </details>
-      <div className="toolbar">
+      <div className="toolbar inbox-tools">
         <div className="search">
           <Search />
           <input
@@ -294,6 +303,36 @@ export function Inbox({
             }}
           />
         </div>
+        <button
+          type="button"
+          className="filter-toggle"
+          aria-expanded={expanded}
+          onClick={() => expand(!expanded)}
+        >
+          {expanded
+            ? "Hide filters"
+            : manager
+              ? "Filters and export"
+              : "Filters"}
+          {filterCount > 0 && " (" + filterCount + ")"}
+        </button>
+        {filterCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              filter("");
+              setView("all");
+              chooseForm("");
+              range("30");
+              assign("");
+              filterTag("");
+              navigate([]);
+              select(undefined);
+            }}
+          >
+            Clear filters
+          </button>
+        )}
         <select
           aria-label="View"
           value={view}

@@ -67,6 +67,10 @@ Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on th
 
 ## Faster triage
 
+On phones, open **Filters and export** in Inbox to show filtering and download controls. Readers without export access see **Filters**. The number beside the button counts non-default filters. **Clear filters** keeps the current search text.
+
+If the hosted form rejects a field, it keeps the other answers and moves keyboard focus to the first invalid field. A rate limit asks the visitor to wait a minute. If a receipt is unconfirmed, keep the page open and retry without editing to reuse the same submission key.
+
 Choose **Inbox → Saved views** to keep up to eight filter combinations in this browser for the current user, project and role. A view saves response type, status, assignee, form and search period. Applying a view clears search text and tag filters. Choose a non-sensitive name because browser storage survives sign-out. Remove a view to clear it from this browser.
 
 Press **/** to focus search. Use **J** and **K** to open the next or previous response on this page, and **Escape** to close the drawer. Shortcuts leave text inputs alone.

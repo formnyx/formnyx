@@ -876,7 +876,14 @@ dialog > p {
     width: auto;
     align-self: center;
   }
-  .jump .grow,
+  .jump .grow {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .jump kbd {
     display: none;
   }
@@ -1377,5 +1384,18 @@ dialog.drawer[open]:not(:has(.modal-body)) {
 @media (max-width: 370px) {
   .dashboard .export-actions {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.inbox-tools .filter-toggle {
+  display: none;
+}
+@media (max-width: 640px) {
+  .inbox-tools .filter-toggle {
+    display: inline-flex;
+  }
+  .inbox-tools .filter-toggle[aria-expanded="false"] ~ :is(input, select),
+  .inbox-tools:has(.filter-toggle[aria-expanded="false"]) + .export-actions {
+    display: none;
   }
 }

@@ -81,7 +81,15 @@ export function verifyTree(tree, version) {
   );
 }
 if (import.meta.main) {
-  if (process.argv[2] === "--prepare-release") {
+  if (process.argv[2] === "--check-release") {
+    const manifest = JSON.parse(readFileSync(lock, "utf8"));
+    guard(
+      manifest.version === installed &&
+        manifest.digest === digest("HEAD") &&
+        manifest.config === git("rev-parse", "HEAD:wrangler.jsonc"),
+      "Stale formnyx.lock. Stage managed changes and run node scripts/update.mjs --prepare-release.",
+    );
+  } else if (process.argv[2] === "--prepare-release") {
     const tree = git("write-tree");
     writeFileSync(
       lock,

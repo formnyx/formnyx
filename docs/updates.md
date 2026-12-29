@@ -4,7 +4,7 @@ Use **Updates** in the installation owner’s dashboard, or open `/app/updates` 
 
 ## Older installations
 
-A Worker that predates Updates needs one upgrade from GitHub. Back up the installation and check the maintenance window first. Use a clean clone of your installation repository with Node 24 and Git. Substitute your own repository name.
+Use this reviewed upgrade if your Worker predates Updates or the workflow stops with **Worker configuration changed**. It stages the current main branch, which can include unreleased changes. Back up the installation and check the maintenance window first. Use a clean clone of your installation repository with Node 24 and Git. Substitute your own repository name.
 
 ```sh
 git clone https://github.com/OWNER/INSTALLATION.git
@@ -21,13 +21,13 @@ git diff --cached --stat
 git diff --cached -- wrangler.jsonc
 ```
 
-The installer checks for a matching upstream source snapshot within the last 250 commits and refuses custom code. It stages an upgrade on a local branch. Check that the original Worker name, D1 ID, queues and rate limits remain intact. The only expected Worker configuration change adds routing for dashboard paths. If any command fails, stop and review the differences manually.
+The installer checks for a matching upstream source snapshot within the last 250 commits and refuses custom code. It stages an upgrade on a local branch. Check that the original Worker name, D1 ID, queues and rate limits remain intact. The installer adds missing dashboard routing and a Cloudflare Email binding. Existing EMAIL restrictions stay intact. Check [email setup](email.md) before merging. Older Resend and SES connections will stop sending and need to be replaced with Cloudflare Email. If any command fails, stop and review the differences manually.
 
 After reviewing the code and migration changes, commit and push the branch. Open a pull request to your installation’s main branch. Merging can deploy to production.
 
 ```sh
 git commit -m "Install Formnyx Updates"
-git push -u origin install-formnyx-updates
+git push -u origin HEAD
 ```
 
 ## Connect once
@@ -47,4 +47,4 @@ Automatic updates require unmodified managed source, dependencies, tools, tests,
 
 ## Publishing releases
 
-Maintainers must bump the installed version in `shared/update.ts`, stage managed files and run `node scripts/update.mjs --prepare-release`. Commit the resulting `formnyx.lock` with the release. Test in a disposable copy before publishing a stable GitHub release with a matching `vMAJOR.MINOR.PATCH` tag. Do not regenerate the manifest in downstream installations to bypass a customization warning.
+Maintainers must bump the installed version in `shared/update.ts`, stage managed files and run `node scripts/update.mjs --prepare-release`. Commit the resulting `formnyx.lock` with the release. Run `node scripts/update.mjs --check-release` against that commit. Upstream CI also verifies the manifest and native email binding. Test in a disposable copy before publishing a stable GitHub release with a matching `vMAJOR.MINOR.PATCH` tag. Do not regenerate the manifest in downstream installations to bypass a customization warning.

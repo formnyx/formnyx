@@ -23,6 +23,6 @@ An installation without the binding can still use Cloudflare’s REST API with a
 ## Troubleshooting
 
 - **No message** — Check both Cloudflare destination verification and the Formnyx verification step. Check spam, mailbox filters and suppression settings. Accepted means Cloudflare took the request. Inbox delivery is separate.
-- **Invalid code** — Use the latest code within 15 minutes. Five wrong guesses invalidate it. Requesting another code replaces the old one.
+- **Invalid code** — Use the latest code within 15 minutes. The screen shows the expiry time and remaining attempts. Five wrong guesses invalidate it. Wait 30 seconds between verification requests. Requesting another code replaces the old one.
 - **Wrong sender** — Gmail can receive alerts. It cannot act as your Cloudflare sending domain. Check any `EMAIL_FROM` or `EMAIL_TO` restrictions and the [binding configuration](https://developers.cloudflare.com/email-service/configuration/send-bindings/).
 - **Settings unavailable** — Sign in again as the project owner before changing a destination. Check the scheduler and queue in Safety Net if a live submission never leaves the queue.

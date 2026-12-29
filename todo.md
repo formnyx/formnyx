@@ -108,3 +108,9 @@ Follow in order. Mark work complete only after recording the test and result in 
 
 - [x] Verify setup progress and dismissal, mobile export controls, owner-only project activity download and previous-schema recovery.
 - [x] Add a read-only GitHub Actions workflow for pull requests and main with Chrome and pinned age recovery tools.
+
+## Free installation rehearsal
+
+- [x] Verify password setup, publishing, mobile submission, sign-in and data persistence on an isolated Free Worker through Wrangler. See [evidence](verification/evidence.md).
+- [x] Exercise a populated migration, delayed queue processing and a manual upgrade with preserved installation bindings.
+- [ ] Repeat the first visit through the hosted deploy button and confirm the stylesheet loads immediately. Check for transient setup errors before announcing general availability.

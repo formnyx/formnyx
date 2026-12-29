@@ -4,7 +4,7 @@ import { templates, importBlueprint } from "../shared/templates";
 import { schema, type Config } from "../shared/form";
 import "./gallery.css";
 
-export function Gallery({
+export default function Gallery({
   busy,
   error,
   close,

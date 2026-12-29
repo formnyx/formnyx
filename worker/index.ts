@@ -35,6 +35,7 @@ app.onError((err, c) => {
             "Could not complete the request. Try again.",
           );
   if (e.status === 503) c.header("Retry-After", "30");
+  if (e.status === 429) c.header("Retry-After", "60");
   if (e.status === 503)
     console.error(JSON.stringify({ error: err.name, code: e.code }));
   const error = {
@@ -53,7 +54,7 @@ app.onError((err, c) => {
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;");
     return c.html(
-      `<!doctype html><html lang="en"><title>Formnyx</title><main><h1>Unable to submit</h1><p>${message}</p><p>Return to the form to review your response.</p></main></html>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Formnyx</title><style>body{font:1rem/1.6 system-ui;color:#162845;margin:10vh auto;padding:1.25rem;max-width:32rem;overflow-wrap:anywhere}</style><main><h1>${c.req.method === "POST" ? "Unable to submit" : "Page unavailable"}</h1><p>${message}</p></main></html>`,
       e.status as 400,
     );
   }

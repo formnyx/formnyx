@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 
@@ -12,6 +13,19 @@ const wrangler = JSON.parse(
   read("wrangler.jsonc").replace(/,(\s*[}\]])/g, "$1"),
 );
 assert.equal(wrangler.preview_urls, false);
+// Installation copies can customize their Worker configuration.
+if (
+  process.env.GITHUB_REPOSITORY === "formnyx/formnyx" &&
+  process.env.GITHUB_ACTIONS === "true"
+) {
+  assert.ok(
+    wrangler.send_email?.some((entry) => entry.name === "EMAIL"),
+    "Missing native email binding",
+  );
+  execFileSync(process.execPath, ["scripts/update.mjs", "--check-release"], {
+    stdio: "inherit",
+  });
+}
 assert.equal(wrangler.d1_databases[0].binding, "DB");
 assert.equal(
   wrangler.queues.producers[0].queue,

@@ -1,3 +1,4 @@
+import { audit } from "./accessibility.mjs";
 import { createServer as createClientSite } from "node:http";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, readdirSync, mkdirSync } from "node:fs";
@@ -93,27 +94,31 @@ try {
   }
   await readiness(true);
   async function capture(name, mobile = false) {
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      await Promise.all(
-        document
-          .getAnimations()
-          .filter((a) => a.effect.getTiming().iterations === 1)
-          .map((a) => a.finished.catch(() => {})),
-      );
-    });
+    await audit(page, name);
     await page.screenshot({ path: dir + "/" + name + ".png" });
     if (!mobile) return;
     for (const width of [320, 390, 768, 1024]) {
       await page.setViewportSize({ width, height: 844 });
-      if (width === 390)
+      if (width === 390) {
+        await audit(page, name + " mobile");
         await page.screenshot({ path: dir + "/" + name + "-mobile.png" });
+      }
       if (name === "inbox") {
+        const toggle = page.locator(".filter-toggle");
+        if (width <= 640) {
+          await expect(page.locator(".entry").first()).toBeInViewport();
+          await expect(page.getByLabel("Search period")).toBeHidden();
+          await toggle.click();
+        }
+        await expect(page.getByLabel("Search period")).toBeVisible();
+        await expect(page.locator(".export-actions button")).toBeVisible();
         const clipped = await page
           .locator(".export-actions button")
           .evaluate((button) => button.scrollWidth - button.clientWidth);
         assert.ok(clipped <= 1, "Export button text clipped at " + width);
       }
+      if (name === "inbox" && width <= 640)
+        await page.locator(".filter-toggle").click();
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - innerWidth,
       );
@@ -124,6 +129,12 @@ try {
     }
     await page.setViewportSize({ width: 1366, height: 880 });
   }
+  if (passwordSetup)
+    await page.route(
+      "**/api/v1/setup/status",
+      (route) => route.fulfill({ status: 404 }),
+      { times: 1 },
+    );
   await page.goto(base);
   console.log(
     "Status",
@@ -137,6 +148,14 @@ try {
     await page.getByLabel("Your name").fill("Test Owner");
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Owner setup password").fill("incorrect-password");
+    await page.route(
+      "**/api/v1/setup/claim",
+      (route) => route.fulfill({ status: 404 }),
+      { times: 1 },
+    );
+    await click("Create workspace");
+    await page.getByText(/Setup is unavailable/).waitFor();
+    await expect(page.getByLabel("Email address")).toHaveValue(email);
     await click("Create workspace");
     await page.getByText(/Enter the owner setup password/).waitFor();
   } else {
@@ -607,6 +626,9 @@ try {
   );
   const retryPage = await browser.newPage();
   await retryPage.goto(hosted);
+  await audit(retryPage, "hosted");
+  await retryPage.emulateMedia({ colorScheme: "dark" });
+  await audit(retryPage, "hosted dark");
   const nonces = [];
   await retryPage.route(endpoint, async (route) => {
     nonces.push(
@@ -764,6 +786,8 @@ try {
     (await request(lockedPath + "/enable", { code: firstCode })).status(),
     409,
   );
+  assert.equal((await settings()).targets[0].attempts, 5);
+  assert.ok((await settings()).targets[0].expires > Date.now());
   assert.equal((await request(lockedPath + "/disable", {})).status(), 200);
   assert.deepEqual((await settings()).targets, []);
   assert.equal((await request("/settings/updates", {})).status(), 409);
@@ -855,6 +879,16 @@ try {
     (await request(mail + "/enable", { code: "invalid" })).status(),
     409,
   );
+  assert.ok(
+    await page
+      .getByRole("button", { name: /Request another code in/ })
+      .isDisabled(),
+  );
+  await page
+    .getByLabel("Verification code")
+    .fill(code === "AAAAAAAA" ? "BBBBBBBB" : "AAAAAAAA");
+  await click("Verify and enable");
+  await page.getByText(/Attempts remaining: 3/).waitFor();
   await page.getByLabel("Verification code").fill(code);
   assert.equal((await capabilities()).state, "needs_action");
   await click("Verify and enable");
@@ -1142,11 +1176,21 @@ try {
     .inputValue();
   const visitor = await browser.newPage();
   await visitor.goto(bugLink);
-  await visitor.getByLabel("What went wrong?").fill("QA");
+  const summary = visitor.getByLabel("What went wrong?");
+  await summary.fill("   ");
   await visitor.getByLabel("Steps to reproduce").fill("Synthetic steps");
   await visitor.getByLabel("What did you expect?").fill("Synthetic result");
   await visitor.getByRole("button", { name: "Report bug" }).click();
+  await expect(summary).toHaveAttribute("aria-invalid", "true");
+  await expect(summary).toBeFocused();
+  await expect(summary).toHaveAccessibleDescription("Check What went wrong?");
+  await expect(visitor.getByLabel("Steps to reproduce")).toHaveValue(
+    "Synthetic steps",
+  );
+  await summary.fill("QA");
+  await visitor.getByRole("button", { name: "Report bug" }).click();
   await visitor.getByText("Thank you", { exact: false }).first().waitFor();
+  await expect(visitor.locator(".field-error")).toHaveCount(0);
   await visitor.close();
   const exported = page.waitForEvent("download");
   await click("Download template");
@@ -1168,7 +1212,8 @@ try {
   // Setup and recovery share the 12/minute AUTH_RATE bucket on localhost.
   // Let setup attempts expire even on fast runners. Keep production limits intact.
   const remaining = setupFinished + 61000 - Date.now();
-  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+  if (remaining > 0)
+    await new Promise((resolve) => setTimeout(resolve, remaining));
   const second = await browser.newContext();
   const accountCall = (uri, data) =>
     second.request.post(path + uri, { headers, data });

@@ -58,12 +58,27 @@ export async function api<T = unknown>(
   const headers = new Headers();
   if (data) headers.set("Content-Type", "application/json");
   if (rev) headers.set("If-Match", '"' + rev + '"');
-  const res = await fetch("/api/v1" + path, {
-    method,
-    signal,
-    headers,
-    body: data ? JSON.stringify(data) : undefined,
-  });
+  const request = () =>
+    fetch("/api/v1" + path, {
+      method,
+      signal,
+      headers,
+      body: data ? JSON.stringify(data) : undefined,
+    });
+  let res = await request();
+  // Newly deployed routes can briefly return a 404. Never replay a write.
+  if (path === "/setup/status" && method === "GET") {
+    for (const delay of [1000, 2000, 4000]) {
+      if (res.status !== 404) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      res = await request();
+    }
+  }
+  if (res.status === 404 && path.startsWith("/setup/"))
+    throw new ApiError(
+      "Setup is unavailable. If you just deployed, wait a few seconds and try again. If this continues, check the latest Worker deployment in Cloudflare.",
+      "SETUP_UNAVAILABLE",
+    );
   const response = await res.json().catch(() => null);
   if (!res.ok || !response)
     throw new ApiError(

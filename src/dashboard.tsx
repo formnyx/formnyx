@@ -1,6 +1,5 @@
 import { Updates } from "./updates";
 import { Setup } from "./setup";
-import { Gallery } from "./gallery";
 import "./theme.css";
 import { Theme } from "@astryxdesign/core/theme";
 import { neutralTheme } from "@astryxdesign/theme-neutral/built";
@@ -18,7 +17,7 @@ import {
 import { Notifications } from "./notifications";
 import { Account } from "./account";
 import { Vault } from "./vault";
-import { lazy, useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import {
   Layers,
   Inbox as InboxIcon,
@@ -45,6 +44,7 @@ import { Brand, CopyRow } from "./components";
 import { logout } from "./client";
 import { Inbox } from "./inbox";
 
+const Gallery = lazy(() => import("./gallery"));
 const Studio = lazy(() => import("./studio"));
 export default function Workspace(props: {
   me: Me;
@@ -66,6 +66,7 @@ function Dashboard({
   project: Project;
   switchTo: (id: string) => void;
 }) {
+  const shortcutLabel = /Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K";
   const [showSearch, setSearch] = useState(false);
   const [workspace, createWorkspace] = useState<
     "organization" | "project" | null
@@ -164,7 +165,10 @@ function Dashboard({
     run(async () => {
       if (tab === "Forms" || tab === "Inbox")
         forms(await projectRows<FormRow>(root + "/forms"));
-      if (project.role !== "viewer")
+      if (
+        project.role !== "viewer" &&
+        ["Forms", "Inbox", "Members"].includes(tab)
+      )
         people((await api<{ items: Member[] }>(root + "/members")).items);
       if (tab === "Members" && owner) {
         const active = await projectRows<(typeof pendingInvites)[number]>(
@@ -272,13 +276,12 @@ function Dashboard({
         </div>
         <button
           className="jump"
-          aria-label="Quick search"
           aria-keyshortcuts="Control+K Meta+K"
           onClick={() => setSearch(true)}
         >
           <Search />
           <span className="grow">Quick search</span>
-          <kbd>{/Mac/.test(navigator.platform) ? "⌘" : "Ctrl "}K</kbd>
+          <kbd>{shortcutLabel}</kbd>
         </button>
         <select
           className="mobile-nav"
@@ -748,21 +751,23 @@ function Dashboard({
         />
       )}
       {create && (
-        <Gallery
-          busy={busy}
-          error={err}
-          close={() => choose(false)}
-          create={(d) =>
-            run(async () => {
-              const { id } = await api<{ id: string }>(
-                root + "/forms",
-                "POST",
-                d,
-              );
-              await editor(id);
-            })
-          }
-        />
+        <Suspense fallback={<p role="status">Loading templates…</p>}>
+          <Gallery
+            busy={busy}
+            error={err}
+            close={() => choose(false)}
+            create={(d) =>
+              run(async () => {
+                const { id } = await api<{ id: string }>(
+                  root + "/forms",
+                  "POST",
+                  d,
+                );
+                await editor(id);
+              })
+            }
+          />
+        </Suspense>
       )}
     </div>
   );

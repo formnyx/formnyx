@@ -90,6 +90,57 @@ test("notification jobs are atomic, scoped, fenced and recoverable", async (t) =
   assert.equal(job("stale").state, "unknown");
   await deliver(env, job("stale").id);
   assert.equal(calls, 1);
+  // A queue outage must not discard the durable outbox. Recovery is bounded
+  // to 50 wake-ups per scheduled run, even with a backlog.
+  for (let i = 0; i < 117; i++) submit("burst-" + i);
+  const enqueue = env.JOBS.sendBatch;
+  env.JOBS.sendBatch = async () => {
+    throw Error("queue unavailable");
+  };
+  await assert.rejects(wakeDeliveries(env, Date.now()), /queue unavailable/);
+  env.JOBS.sendBatch = enqueue;
+  db.exec("UPDATE installation SET maintenance=1");
+  sent.length = 0;
+  await wakeDeliveries(env, Date.now());
+  assert.equal(sent.length, 0);
+  db.exec("UPDATE installation SET maintenance=0");
+  for (const expected of [50, 50, 17, 0]) {
+    sent.length = 0;
+    await wakeDeliveries(env, Date.now());
+    assert.equal(sent.length, expected);
+    for (const { body } of sent) {
+      await Promise.all([
+        deliver(env, body.deliveryId),
+        deliver(env, body.deliveryId),
+      ]);
+    }
+  }
+  assert.equal(calls, 118);
+  assert.equal(
+    db.prepare("SELECT count(*) n FROM deliveries WHERE state='accepted'").get()
+      .n,
+    118,
+  );
+
+  submit("limited");
+  const limited = job("limited").id;
+  env.EMAIL.send = async () => {
+    throw Object.assign(new Error("throttled"), {
+      code: "E_RATE_LIMIT_EXCEEDED",
+    });
+  };
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    db.exec("UPDATE deliveries SET due=0 WHERE submission='limited'");
+    await deliver(env, limited);
+    const row = job("limited");
+    assert.equal(row.attempts, attempt);
+    assert.equal(row.state, attempt === 5 ? "failed" : "pending");
+    if (attempt < 5) {
+      assert.ok(row.due > Date.now());
+      await deliver(env, limited);
+      assert.equal(job("limited").attempts, attempt);
+    }
+  }
   submit("replaced");
   env.EMAIL.send = async () => {
     db.exec(

@@ -9,7 +9,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
-import { api, date, message } from "./client";
+import { api, ApiError, date, message } from "./client";
 import { providers, suggestedSender, type Provider } from "../shared/email";
 import "./notifications.css";
 type Target = {
@@ -20,6 +20,8 @@ type Target = {
   recipient?: string;
   unavailable?: boolean;
   tested?: number;
+  attempts?: number | null;
+  expires?: number | null;
 };
 type Status = {
   unresolved: number;
@@ -64,6 +66,15 @@ export function Notifications({
   const [error, fail] = useState("");
   const email = data?.targets.find((x) => x.channel === "email");
   const slack = data?.targets.find((x) => x.channel === "slack");
+  const [now, setNow] = useState(Date.now);
+  const retryAt = (email?.tested || 0) + 30000;
+  const expires = email?.expires || 0;
+  useEffect(() => {
+    const next = retryAt > now ? Math.min(retryAt, now + 1000) : expires;
+    if (next <= now) return;
+    const timer = setTimeout(() => setNow(Date.now()), next - now);
+    return () => clearTimeout(timer);
+  }, [retryAt, expires, now]);
   const [issues, filter] = useState(false);
   async function load(only = issues, cursor = "") {
     const next = await api<Status>(
@@ -73,6 +84,7 @@ export function Notifications({
         "&cursor=" +
         encodeURIComponent(cursor),
     );
+    setNow(Date.now());
     filter(only);
     show(next);
   }
@@ -125,6 +137,8 @@ export function Notifications({
         );
       await load();
     } catch (e) {
+      if (e instanceof ApiError && e.code === "CONFIRMATION_REQUIRED")
+        await load().catch(() => undefined);
       fail(message(e));
     } finally {
       wait(false);
@@ -133,6 +147,10 @@ export function Notifications({
   function controls(t: Target) {
     const route = "/" + t.id;
     const isMail = t.channel === "email";
+    const locked = (t.attempts ?? 0) >= 5;
+    const needsCode =
+      isMail && t.state === "tested" && (locked || expires <= now);
+    const cooldown = isMail ? Math.ceil((retryAt - now) / 1000) : 0;
     return (
       <>
         <div className="row">
@@ -148,52 +166,63 @@ export function Notifications({
         </div>
         {t.unavailable && (
           <p role="alert">
-            Configuration unavailable. Disconnect this destination and reconnect
-            using Cloudflare Email.
+            Restore the EMAIL binding and address restrictions, or disconnect
+            and reconnect using Cloudflare Email.
           </p>
         )}
-        {owner && !t.unavailable && t.state === "tested" && isMail && (
-          <form
-            className="email-confirm"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void act(route + "/enable", undefined, {
-                code: new FormData(e.currentTarget).get("code"),
-              });
-            }}
-          >
-            <label>
-              Verification code
-              <input
-                name="code"
-                autoComplete="one-time-code"
-                required
-                minLength={8}
-                maxLength={8}
-                pattern="[a-fA-F0-9]{8}"
-                placeholder="8 characters"
-              />
-            </label>
-            <small>
-              Enables email for every new live response in this project.
-            </small>
-            <button disabled={busy} className="primary">
-              Verify and enable
-            </button>
-            <small>
-              Check your recipient inbox. The code expires in 15 minutes or
-              after five incorrect attempts. Requesting a new code invalidates
-              the previous one.
-            </small>
-          </form>
+        {owner && !t.unavailable && needsCode && (
+          <p role="status">
+            {locked ? "Too many incorrect attempts." : "This code has expired."}{" "}
+            Request a new code to continue.
+          </p>
         )}
+        {owner &&
+          !t.unavailable &&
+          t.state === "tested" &&
+          isMail &&
+          !needsCode && (
+            <form
+              key={t.tested}
+              className="email-confirm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act(route + "/enable", undefined, {
+                  code: new FormData(e.currentTarget).get("code"),
+                });
+              }}
+            >
+              <label>
+                Verification code
+                <input
+                  name="code"
+                  autoComplete="one-time-code"
+                  required
+                  minLength={8}
+                  maxLength={8}
+                  pattern="[a-fA-F0-9]{8}"
+                  placeholder="8 characters"
+                />
+              </label>
+              <small>
+                Enables email for every new live response in this project.
+              </small>
+              <button disabled={busy} className="primary">
+                Verify and enable
+              </button>
+              <small>
+                Use the latest code before {date(expires)}. Attempts remaining:{" "}
+                {5 - (t.attempts ?? 0)}. Requesting a new code invalidates the
+                previous one.
+              </small>
+            </form>
+          )}
         {owner && (
           <div className="row alert-actions">
             {(t.state === "draft" || (isMail && t.state === "tested")) &&
               !t.unavailable && (
                 <button
                   className={t.state === "draft" ? "primary" : ""}
-                  disabled={busy}
+                  disabled={busy || cooldown > 0}
                   onClick={() =>
                     act(
                       route + "/test",
@@ -201,11 +230,13 @@ export function Notifications({
                     )
                   }
                 >
-                  {isMail
-                    ? t.state === "draft"
-                      ? "Send verification email"
-                      : "Send another code"
-                    : "Send test"}
+                  {cooldown > 0
+                    ? "Request another code in " + cooldown + "s"
+                    : isMail
+                      ? t.state === "draft"
+                        ? "Send verification email"
+                        : "Send another code"
+                      : "Send test"}
                 </button>
               )}
             {!isMail && t.state === "tested" && (
@@ -254,8 +285,9 @@ export function Notifications({
           <ol className="steps" aria-label="Email setup progress">
             {["Cloudflare Email", "Verify mailbox", "Active alerts"].map(
               (title, i) => {
-                const stage =
-                  email?.state === "active"
+                const stage = email?.unavailable
+                  ? 0
+                  : email?.state === "active"
                     ? 2
                     : email?.state === "tested"
                       ? 1
