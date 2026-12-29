@@ -226,6 +226,7 @@ try {
     console.log(
       "Private link, backup, verified signup, cleanup and login passed",
     );
+  const setupFinished = Date.now();
   await capture("dashboard", true);
   await click("New project");
   await page.getByLabel("Project name").waitFor();
@@ -1164,6 +1165,10 @@ try {
   console.log(
     "Template gallery, publishing, visitor submission and portable import passed",
   );
+  // Setup and recovery share the 12/minute AUTH_RATE bucket on localhost.
+  // Let setup attempts expire even on fast runners. Keep production limits intact.
+  const remaining = setupFinished + 61000 - Date.now();
+  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
   const second = await browser.newContext();
   const accountCall = (uri, data) =>
     second.request.post(path + uri, { headers, data });
@@ -1228,7 +1233,11 @@ try {
   await forgot
     .getByLabel("Confirm new password", { exact: true })
     .fill(reset.password);
+  const recovered = forgot.waitForResponse(path + "/auth/recover");
+  const signedIn = forgot.waitForResponse(path + "/auth/login");
   await forgot.getByRole("button", { name: "Reset and sign in" }).click();
+  assert.equal((await recovered).status(), 200, "Password recovery failed");
+  assert.equal((await signedIn).status(), 200, "Post-recovery login failed");
   await forgot.getByRole("button", { name: "Account", exact: true }).waitFor();
   assert.equal((await second.request.get(path + "/me")).status(), 200);
   assert.equal((await ctx.get(path + "/me")).status(), 401);
