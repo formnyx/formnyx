@@ -129,12 +129,18 @@ try {
     }
     await page.setViewportSize({ width: 1366, height: 880 });
   }
-  if (passwordSetup)
+  if (passwordSetup) {
+    const interrupted = await browser.newPage();
+    await interrupted.route("**/src/main.tsx*", (route) => route.abort());
+    await interrupted.goto(base);
+    await expect(interrupted.getByText(/refresh this tab/)).toBeVisible();
+    await interrupted.close();
     await page.route(
       "**/api/v1/setup/status",
       (route) => route.fulfill({ status: 404 }),
       { times: 1 },
     );
+  }
   await page.goto(base);
   console.log(
     "Status",
