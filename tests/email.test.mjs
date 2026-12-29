@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { notify, seal } from "../worker/provider.ts";
+import { suggestedSender } from "../shared/email.ts";
 import { emailConfig } from "../worker/email.ts";
 
 const env = { APP_MASTER_KEY: randomBytes(32).toString("base64url") };
@@ -55,59 +56,23 @@ function captures(t) {
     },
   };
 }
-test("reject credentials for other providers, header injection, API overrides and unsupported SES regions", () => {
-  for (const c of [ses, resend, cloudflare])
-    assert.ok(emailConfig.safeParse(c).success);
+test("reject retired providers, injected headers and API overrides", () => {
   for (const c of [
-    { ...ses, region: "eu-west-1.example.org" },
-    { ...resend, to: "test@example.org\r\nBcc:x@example.org" },
+    ses,
+    resend,
     { ...cloudflare, accountId: "../other" },
-    { ...resend, apiUrl: "https://example.org" },
-    { ...ses, token },
-    { ...resend, token: "unexpected" },
+    { ...cloudflare, to: "abc@example.com\r\nBcc:x@example.org" },
+    { ...cloudflare, apiUrl: "https://example.org" },
   ])
     assert.equal(emailConfig.safeParse(c).success, false);
 });
-test("Resend keeps one idempotency key across attempts and requires a provider id", async (t) => {
-  const { calls, reply } = captures(t);
-  reply(Response.json({ id: "ok" }));
-  assert.equal(await send(resend), "accepted");
-  reply(Response.json({}));
-  assert.equal(await send(resend), "unknown");
-  assert.equal(calls.length, 2);
-  for (const c of calls) {
-    assert.equal(c.url, "https://api.resend.com/emails");
-    assert.equal(c.headers.get("authorization"), "Bearer " + token);
-    assert.equal(c.headers.get("idempotency-key"), "formnyx/delivery-001");
-    assert.equal(c.redirect, "manual");
-    assert.deepEqual(c.body.to, [address.to]);
-    assert.equal(c.body.from, address.from);
-    assert.ok(c.body.html.includes(c.body.text));
-  }
-});
-test("SES uses signed regional SendEmail v2 with one recipient and no built-in retry", async (t) => {
-  const { calls, reply } = captures(t);
-  reply(Response.json({ MessageId: "ok" }));
-  assert.equal(await send(ses, true), "accepted");
-  assert.equal(calls.length, 1);
-  const c = calls[0];
+test("uses the account subdomain for a Worker sender", () => {
   assert.equal(
-    c.url,
-    "https://email.eu-west-1.amazonaws.com/v2/email/outbound-emails",
+    suggestedSender("formnyx7.formnyx.workers.dev"),
+    "alerts@formnyx.workers.dev",
   );
-  assert.equal(c.redirect, "manual");
-  assert.equal(c.method, "POST");
-  assert.match(
-    c.headers.get("authorization"),
-    /AWS4-HMAC-SHA256.*eu-west-1\/ses\/aws4_request/,
-  );
-  assert.deepEqual(c.body.Destination, { ToAddresses: [address.to] });
-  assert.equal(c.body.FromEmailAddress, address.from);
-  assert.match(c.body.Content.Simple.Body.Text.Data, /1234ABCD/);
-  assert.ok(!JSON.stringify(c.body).includes(ses.secretAccessKey));
-  reply(new Response("", { status: 503 }));
-  assert.equal(await send(ses), "unknown");
-  assert.equal(calls.length, 2);
+  for (const host of ["example.org", "my.workers.dev.invalid", "localhost"])
+    assert.equal(suggestedSender(host), "");
 });
 test("Cloudflare handles queued, delivered, bounced, suppressed and unrelated recipients", async (t) => {
   const { calls, reply } = captures(t);
@@ -146,7 +111,7 @@ test("Cloudflare handles queued, delivered, bounced, suppressed and unrelated re
 });
 test("provider rejection, lost response, throttling and redirects have bounded outcomes", async (t) => {
   const { calls, reply } = captures(t);
-  for (const provider of [cloudflare, ses, resend]) {
+  for (const provider of [cloudflare]) {
     for (const [res, expected] of [
       [Response.redirect("https://example.org"), "failed"],
       [new Response("", { status: 403 }), "failed"],
@@ -161,6 +126,6 @@ test("provider rejection, lost response, throttling and redirects have bounded o
       assert.equal(await send(provider), expected);
     }
   }
-  assert.equal(calls.length, 15);
+  assert.equal(calls.length, 5);
   assert.ok(calls.every((c) => c.redirect === "manual"));
 });

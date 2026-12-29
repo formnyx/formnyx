@@ -700,7 +700,8 @@ try {
   const fake = "re_" + randomBytes(24).toString("hex");
   const recipient = "team@example.org";
   const config = {
-    provider: "resend",
+    provider: "cloudflare",
+    accountId: "a".repeat(32),
     from: "sender@example.org",
     to: recipient,
     token: fake,
@@ -731,7 +732,7 @@ try {
   assert.equal(draft.status(), 201);
   const target = notifications + "/" + (await draft.json()).id;
   const masked = await settings();
-  assert.equal(masked.targets[0].provider, "resend");
+  assert.equal(masked.targets[0].provider, "cloudflare");
   assert.ok(
     !JSON.stringify(masked).includes(fake) &&
       !JSON.stringify(masked).includes(recipient),
@@ -820,18 +821,13 @@ try {
   await page.goBack();
   await page.getByText("Response list query succeeded").waitFor();
   await click("Alerts");
-  await page.getByRole("button", { name: "Amazon SES" }).waitFor();
+  await page.getByText(/Cloudflare Email binding detected/).waitFor();
+  assert.equal(await page.getByLabel("Cloudflare API token").count(), 0);
   await capture("providers", true);
-  await click("Amazon SES");
-  await page.getByLabel("AWS region").selectOption("eu-west-1");
-  await click("Resend");
-  await page.getByLabel("Resend API key").waitFor();
-  await click("Cloudflare Email");
   await page.getByLabel("Sender address").fill("alerts@example.org");
   await page.getByLabel("Recipient address").fill(recipient);
   await capture("alerts");
-  await click("Save email settings");
-  await click("Send verification email");
+  await click("Save and send verification email");
   await page.getByLabel("Verification code").waitFor({ timeout: 6000 });
   const previousSize = page.viewportSize();
   for (const width of [1366, 390]) {
@@ -882,7 +878,9 @@ try {
   assert.equal(messages.length, 3);
   assert.ok(!messages.join("").includes(data.email));
   await click("Disconnect email");
-  await page.getByRole("button", { name: "Save email settings" }).waitFor();
+  await page
+    .getByRole("button", { name: "Save and send verification email" })
+    .waitFor();
   assert.equal((await sendFresh()).status, 201);
   assert.equal((await settings()).history.length, 1);
   console.log(

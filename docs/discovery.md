@@ -6,8 +6,8 @@ Start with a developer who has a working HTML form and wants control of the resp
 
 The following values are prepared for the repository owner. These settings are separate from the files published in Git.
 
-- **Description** — Open-source form builder and HTML form backend for Cloudflare Workers. Self-host a shared inbox in D1 with Amazon SES, Cloudflare Email or Resend alerts.
-- **Topics** — `form-builder`, `form-backend`, `html-forms`, `contact-form`, `self-hosted`, `cloudflare-workers`, `cloudflare-d1`, `email-notifications`, `amazon-ses`, `resend`, `react`, `typescript`.
+- **Description** — Open-source form builder and HTML form backend for Cloudflare Workers. Self-host a shared inbox in D1 with Cloudflare Email alerts.
+- **Topics** — `form-builder`, `form-backend`, `html-forms`, `contact-form`, `self-hosted`, `cloudflare-workers`, `cloudflare-d1`, `email-notifications`, `react`, `typescript`.
 - **Social preview** — [1280 × 640 PNG](../site/assets/social.png). Upload under Settings → General → Social preview. Check it on both light and dark link previews.
 - **Website** — Use the [public project site](deploy.md#public-project-site) only once it is hosted at its permanent origin. Keep the test installation and customer forms out of the About link.
 

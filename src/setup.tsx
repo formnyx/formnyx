@@ -152,7 +152,7 @@ export function Setup({
                       <p>
                         {data.native
                           ? "Cloudflare email binding detected. No API key needed."
-                          : "Cloudflare binding absent. Connect a provider using credentials in Alerts."}{" "}
+                          : "Missing EMAIL binding. Update this Worker or use Cloudflare Email credentials in Alerts."}{" "}
                         Re-check reads activity without sending mail.
                       </p>
                     )}

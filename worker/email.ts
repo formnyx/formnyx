@@ -1,7 +1,5 @@
 import { emailGuides } from "../shared/email-guides.ts";
-import { AwsClient } from "aws4fetch";
 import { z } from "zod";
-import { regions } from "../shared/email.ts";
 import type { Outcome } from "./provider.ts";
 
 export const mailbox = z.email().max(254);
@@ -19,22 +17,6 @@ export const emailConfig = z.discriminatedUnion("provider", [
       ...address,
       accountId: z.string().regex(/^[a-f0-9]{32}$/),
       token,
-    })
-    .strict(),
-  z
-    .object({
-      provider: z.literal("resend"),
-      ...address,
-      token: token.startsWith("re_"),
-    })
-    .strict(),
-  z
-    .object({
-      provider: z.literal("ses"),
-      ...address,
-      region: z.enum(regions),
-      accessKeyId: z.string().regex(/^AKIA[A-Z0-9]{16}$/),
-      secretAccessKey: z.string().regex(/^[A-Za-z0-9+/=]{40}$/),
     })
     .strict(),
 ]);
@@ -127,47 +109,8 @@ export async function sendEmail(
     signal: AbortSignal.timeout(8000),
   };
   const headers = new Headers({ "Content-Type": "application/json" });
-  if (c.provider === "ses") {
-    const client = new AwsClient({
-      accessKeyId: c.accessKeyId,
-      secretAccessKey: c.secretAccessKey,
-      region: c.region,
-      service: "ses",
-      retries: 0,
-    });
-    const part = (Data: string) => ({ Data, Charset: "UTF-8" });
-    const body = JSON.stringify({
-      FromEmailAddress: from,
-      Destination: { ToAddresses: [to] },
-      Content: {
-        Simple: {
-          Subject: part(subject),
-          Body: { Text: part(text), Html: part(html) },
-        },
-      },
-    });
-    // Sign once. The durable queue owns retries, including ambiguous network outcomes.
-    const request = await client.sign(
-      `https://email.${c.region}.amazonaws.com/v2/email/outbound-emails`,
-      { ...init, headers, body },
-    );
-    const r = await fetch(request, { redirect: "manual", signal: init.signal });
-    if (!r.ok) return result(r);
-    const data = (await r.json()) as { MessageId?: unknown };
-    return nonempty(data?.MessageId) ? "accepted" : "unknown";
-  }
+  if (c.provider !== "cloudflare") return "failed";
   headers.set("Authorization", "Bearer " + c.token);
-  if (c.provider === "resend") {
-    headers.set("Idempotency-Key", "formnyx/" + deliveryId);
-    const r = await fetch("https://api.resend.com/emails", {
-      ...init,
-      headers,
-      body: JSON.stringify({ from, to: [to], subject, text, html }),
-    });
-    if (!r.ok) return result(r);
-    const data = (await r.json()) as { id?: unknown };
-    return nonempty(data?.id) ? "accepted" : "unknown";
-  }
   const r = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${c.accountId}/email/sending/send`,
     {
@@ -176,7 +119,15 @@ export async function sendEmail(
       body: JSON.stringify({ from, to, subject, text, html }),
     },
   );
-  if (!r.ok) return result(r);
+  if (!r.ok) {
+    const detail = (await r
+      .clone()
+      .json()
+      .catch(() => null)) as { errors?: { code?: number }[] } | null;
+    if (detail?.errors?.[0]?.code === 10204)
+      report?.("E_SENDER_DOMAIN_NOT_CONFIGURED");
+    return result(r);
+  }
   const data = (await r.json()) as {
     success?: boolean;
     result?: {

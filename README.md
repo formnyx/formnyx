@@ -40,7 +40,7 @@ Checked 23 December 2026. Provider plans can change. [Compare features and migra
 - Compare a published version with your current draft before restoring it.
 - Use a hosted page, iframe, HTML POST or JSON API. Retry the same submission with its original idempotency key.
 - Share an inbox with your team. Assign responses, add private notes, apply rules, filter tags and export CSV or JSON.
-- Get alerts through Amazon SES, Cloudflare Email or Resend. Verify a mailbox and track delivery for each project.
+- Get alerts through Cloudflare Email. Verify a mailbox and track delivery for each project.
 - Recover deleted responses, keep an optional offline mirror and verify an encrypted installation snapshot.
 
 ## Connect your first website
@@ -57,7 +57,7 @@ Create an **Endpoint** in the dashboard, publish it and replace the example URL 
 
 Submit a fictional response and open **Inbox**. Press **Ctrl K** or **⌘ K** to jump to a workspace page or recent form. To receive notifications, choose **Alerts**, select a provider, save the sender and recipient, then confirm the code sent to the recipient.
 
-![Project email setup for Cloudflare Email, Amazon SES and Resend](site/assets/alerts.png)
+![Project email setup for Cloudflare Email](site/assets/alerts.png)
 
 ## Run locally
 

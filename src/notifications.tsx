@@ -1,6 +1,6 @@
 import { emailGuides } from "../shared/email-guides";
 import { Button } from "@astryxdesign/core/Button";
-import { Cloud, Send, KeyRound } from "lucide-react";
+import { Cloud } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   BellRing,
@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { api, date, message } from "./client";
-import { providers, regions, type Provider } from "../shared/email";
+import { providers, suggestedSender, type Provider } from "../shared/email";
 import "./notifications.css";
 type Target = {
   id: string;
@@ -35,15 +35,6 @@ type Status = {
     active: number;
   }[];
 };
-const instructions = {
-  cloudflare:
-    "Onboard your sending domain and verify the recipient on Free. Use an API token scoped to email sending for this account.",
-  native:
-    "No API key needed. Uses the Worker’s email binding. Use a sender on your configured domain and a verified recipient on Free.",
-  ses: "Use a verified sender and a dedicated IAM key with ses:SendEmail access in the selected region. In the SES sandbox the recipient must also be verified.",
-  resend:
-    "Verify your sender domain, then create a sending-only API key restricted to that domain.",
-};
 const labels = {
   draft: "Awaiting test",
   tested: "Awaiting confirmation",
@@ -51,11 +42,11 @@ const labels = {
   active: "Active",
 };
 const outcomes = {
-  accepted: "Your provider accepted the test.",
+  accepted: "The test was accepted. Check your inbox and spam folder.",
   unknown:
     "The provider did not confirm the request. Check its activity log before retrying.",
   failed:
-    "The provider rejected the test. Check sending permissions, region and address verification. Remove and reconnect to change credentials.",
+    "The provider rejected the test. Check the sender domain and destination verification. Remove and reconnect to change credentials.",
   limited: "Your provider is limiting requests. Try again later.",
 };
 export function Notifications({
@@ -67,7 +58,7 @@ export function Notifications({
 }) {
   const path = root + "/notifications";
   const [data, show] = useState<Status>();
-  const [provider, pick] = useState<Provider>("cloudflare");
+  const sender = suggestedSender(location.hostname);
   const [busy, wait] = useState(false);
   const [info, say] = useState("");
   const [error, fail] = useState("");
@@ -99,16 +90,35 @@ export function Notifications({
   useEffect(() => {
     load().catch((e) => fail(message(e)));
   }, [path]);
-  async function act(route: string, question?: string, input: unknown = {}) {
+  async function act(
+    route: string,
+    question?: string,
+    input: unknown = {},
+    verifyEmail = false,
+  ) {
     if (busy || (question && !confirm(question))) return;
     wait(true);
     say("");
     fail("");
     try {
-      const result = await api<{
+      type Result = {
+        id?: string;
         reason?: keyof typeof emailGuides;
         outcome?: keyof typeof outcomes;
-      }>(path + route, "POST", input);
+      };
+      let result = await api<Result>(path + route, "POST", input);
+      if (verifyEmail && result.id) {
+        try {
+          result = await api<Result>(
+            path + "/" + result.id + "/test",
+            "POST",
+            {},
+          );
+        } catch (e) {
+          await load();
+          throw e;
+        }
+      }
       if (result.outcome)
         say(
           result.reason ? emailGuides[result.reason] : outcomes[result.outcome],
@@ -130,17 +140,19 @@ export function Notifications({
             {isMail ? (t.provider ? providers[t.provider] : "Email") : "Slack"}{" "}
             {t.recipient && " · " + t.recipient}
           </strong>
-          <span className={"badge " + t.state}>
-            {labels[t.state as keyof typeof labels] || t.state}
+          <span className={"badge " + (t.unavailable ? "draft" : t.state)}>
+            {t.unavailable
+              ? "Reconnect required"
+              : labels[t.state as keyof typeof labels] || t.state}
           </span>
         </div>
         {t.unavailable && (
           <p role="alert">
-            Configuration unavailable. Restore your Worker settings or reconnect
-            this destination.
+            Configuration unavailable. Disconnect this destination and reconnect
+            using Cloudflare Email.
           </p>
         )}
-        {owner && t.state === "tested" && isMail && (
+        {owner && !t.unavailable && t.state === "tested" && isMail && (
           <form
             className="email-confirm"
             onSubmit={(e) => {
@@ -240,7 +252,7 @@ export function Notifications({
         </div>
         {owner && data && (
           <ol className="steps" aria-label="Email setup progress">
-            {["Connect provider", "Verify mailbox", "Active alerts"].map(
+            {["Cloudflare Email", "Verify mailbox", "Active alerts"].map(
               (title, i) => {
                 const stage =
                   email?.state === "active"
@@ -266,70 +278,61 @@ export function Notifications({
           (!email ? (
             owner ? (
               <>
-                <div
-                  className="provider-choice"
-                  role="group"
-                  aria-label="Email provider"
-                >
-                  {(["cloudflare", "ses", "resend"] as const).map((p) => (
-                    <button
-                      key={p}
-                      aria-pressed={p === provider}
-                      onClick={() => {
-                        pick(p);
-                        fail("");
-                        say("");
-                      }}
-                    >
-                      <span aria-hidden="true" className={"stamp " + p}>
-                        {p === "cloudflare" ? (
-                          <Cloud />
-                        ) : p === "ses" ? (
-                          <Send />
-                        ) : (
-                          "R"
-                        )}
-                      </span>
-                      {providers[p]}
-                      {p === provider && <CheckCircle2 />}
-                    </button>
-                  ))}
-                </div>
                 <form
-                  key={provider}
                   className="stack email-setup"
                   autoComplete="off"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const form = e.currentTarget;
                     const fields = Object.fromEntries(new FormData(form));
-                    const native =
-                      provider === "cloudflare" && data.available.native;
-                    void act("", undefined, {
-                      channel: "email",
-                      config:
-                        native && data.available.configured
-                          ? undefined
-                          : {
-                              provider: native ? "native" : provider,
-                              ...fields,
-                            },
-                    });
+                    const native = data.available.native;
+                    void act(
+                      "",
+                      undefined,
+                      {
+                        channel: "email",
+                        config:
+                          native && data.available.configured
+                            ? undefined
+                            : {
+                                provider: native ? "native" : "cloudflare",
+                                ...fields,
+                              },
+                      },
+                      true,
+                    );
                   }}
                 >
                   <p>
-                    {
-                      instructions[
-                        provider === "cloudflare" && data.available.native
-                          ? "native"
-                          : provider
-                      ]
-                    }
+                    <b>
+                      {data.available.native
+                        ? "Cloudflare Email binding detected. No API key needed."
+                        : "Missing EMAIL binding. Update this Worker or use a Cloudflare Email Sending token and onboarded domain."}
+                    </b>
                   </p>
-                  {provider === "cloudflare" && data.available.configured ? (
+                  <p>
+                    On Workers Free, first verify the recipient in{" "}
+                    <a
+                      href="https://dash.cloudflare.com/"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Cloudflare
+                    </a>{" "}
+                    under Compute → Email Service → Email Routing → Destination
+                    Addresses. Then verify the separate Formnyx code here.
+                  </p>
+                  {data.available.native && !data.available.configured && (
+                    <small>
+                      Use alerts@your-account.workers.dev or a sender on your
+                      configured Cloudflare domain. Gmail can receive alerts but
+                      cannot be the sender.
+                    </small>
+                  )}
+                  {data.available.configured ? (
                     <p>
                       Formnyx detected a configured sender and recipient on this
-                      Worker. Save them to send a verification email.
+                      Worker. Saving sends a verification email.
                     </p>
                   ) : (
                     <div className="mail-fields">
@@ -339,6 +342,7 @@ export function Notifications({
                           type="email"
                           required
                           name="from"
+                          defaultValue={data.available.native ? sender : ""}
                           placeholder="forms@example.com"
                           maxLength={254}
                         />
@@ -353,7 +357,7 @@ export function Notifications({
                           maxLength={254}
                         />
                       </label>
-                      {provider === "cloudflare" && !data.available.native && (
+                      {!data.available.native && (
                         <>
                           <label>
                             Cloudflare account ID
@@ -379,68 +383,20 @@ export function Notifications({
                           </label>
                         </>
                       )}
-                      {provider === "resend" && (
-                        <label className="full">
-                          Resend API key
-                          <input
-                            required
-                            type="password"
-                            name="token"
-                            autoComplete="new-password"
-                            placeholder="re_…"
-                            minLength={16}
-                            maxLength={256}
-                          />
-                        </label>
-                      )}
-                      {provider === "ses" && (
-                        <>
-                          <label className="full">
-                            AWS region
-                            <select name="region" defaultValue="us-east-1">
-                              {regions.map((r) => (
-                                <option key={r}>{r}</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label>
-                            Access key ID
-                            <input
-                              required
-                              name="accessKeyId"
-                              minLength={20}
-                              maxLength={20}
-                              pattern="AKIA[A-Z0-9]{16}"
-                              placeholder="AKIA…"
-                            />
-                          </label>
-                          <label>
-                            Secret access key
-                            <input
-                              required
-                              name="secretAccessKey"
-                              type="password"
-                              minLength={40}
-                              maxLength={40}
-                              autoComplete="new-password"
-                            />
-                          </label>
-                        </>
-                      )}
                     </div>
                   )}
                   <small className="privacy">
                     <ShieldCheck />
-                    Credentials are encrypted. Saving sends nothing. Verify the
-                    recipient before enabling alerts.
+                    Check your inbox for an eight-character code. Alerts start
+                    only after you verify the code.
                   </small>
                   <div className="row">
                     <Button
                       className="cta"
                       variant="primary"
-                      icon={<KeyRound />}
+                      icon={<Cloud />}
                       type="submit"
-                      label="Save email settings"
+                      label="Save and send verification email"
                       isLoading={busy}
                     />
                   </div>

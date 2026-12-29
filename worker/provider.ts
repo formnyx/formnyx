@@ -7,7 +7,6 @@ export const hook = z
 import { sendEmail, decodeEmail, configured } from "./email.ts";
 declare global {
   interface Env {
-    EMAIL?: SendEmail;
     EMAIL_FROM?: string;
     EMAIL_TO?: string;
     ENABLE_SLACK?: string;

@@ -122,7 +122,7 @@ api.post(base, async (c) => {
     throw new Problem(
       422,
       "INVALID_DESTINATION",
-      "Check addresses, provider, region and credential format.",
+      "Check the sender and recipient addresses or the Slack webhook URL.",
     );
   const data = parsed.data;
   const channels = available(c.env);
@@ -136,7 +136,7 @@ api.post(base, async (c) => {
     throw new Problem(
       409,
       "CHANNEL_UNCONFIGURED",
-      "Check the Worker email binding or choose a provider with API credentials.",
+      "Check the EMAIL binding and any EMAIL_FROM or EMAIL_TO restrictions.",
     );
   const d = { id: uuid(), project: c.req.param("p"), channel: data.channel };
   const secret = await seal(

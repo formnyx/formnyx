@@ -4,48 +4,11 @@
 .notifications .tile {
   flex-shrink: 0;
 }
-.provider-choice,
 .mail-fields,
 .email-confirm {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-}
-.provider-choice button {
-  justify-content: flex-start;
-  white-space: normal;
-  text-align: left;
-  min-height: 64px;
-}
-.provider-choice button[aria-pressed="true"] {
-  background: #f1f7ff;
-  box-shadow: inset 0 0 0 1px var(--accent);
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.provider-choice button svg {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-.stamp {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  background: #111c22;
-  color: white;
-  font-weight: 750;
-  font-size: 12px;
-}
-.stamp.cloudflare {
-  background: #ffe9d4;
-  color: #a84007;
-}
-.stamp.ses {
-  color: #ffcd78;
-  background: #26384c;
 }
 .mail-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -75,13 +38,9 @@
   flex-wrap: wrap;
 }
 @media (max-width: 1030px) {
-  .provider-choice,
   .mail-fields,
   .email-confirm {
     grid-template-columns: 1fr;
-  }
-  .provider-choice button {
-    min-height: 46px;
   }
   .notifications .row {
     flex-wrap: wrap;
@@ -144,10 +103,6 @@
 .notifications .email-setup p {
   font-size: 14px;
   color: #445473;
-}
-.stamp svg {
-  width: 18px;
-  height: 18px;
 }
 @media (max-width: 600px) {
   .steps {

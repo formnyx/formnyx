@@ -13,7 +13,7 @@ Use synthetic data during evaluation. Keep Worker credentials and any downloaded
 
 Both channels start disabled. The owner configures one destination of each kind per project. Test and enable them separately. Only a generic notification leaves the application. Never put respondent data into integration settings. New alerts apply only to future live submissions.
 
-- **Email** supports Amazon SES, Cloudflare Email and Resend. Choose a provider under **Alerts**, save the encrypted settings, send a verification email and enter the code. Cloudflare can use a Worker binding or a scoped API token. See [provider setup](docs/email.md).
+- **Email** supports Cloudflare Email. Open **Alerts**, save the encrypted settings, send a verification email and enter the code. Cloudflare can use a Worker binding or a scoped API token. See [provider setup](docs/email.md).
 - **Slack** requires explicit operator opt-in with `ENABLE_SLACK=true`. Enter a Slack incoming webhook in **Alerts**. Only the fixed Slack services URL pattern is supported. The URL is encrypted and never returned to the client.
 - **Send test** contacts the real destination. Verify permission before sending. Slack activation requires an accepted test. Email activation also requires the mailbox code. Never enable simulated providers on a live installation.
 

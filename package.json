@@ -1,7 +1,7 @@
 {
   "name": "formnyx",
   "version": "0.1.0",
-  "description": "Open-source form builder, HTML form backend and shared inbox for Cloudflare Workers, with Amazon SES, Cloudflare Email and Resend notifications.",
+  "description": "Open-source form builder, HTML form backend and shared inbox for Cloudflare Workers, with Cloudflare Email notifications.",
   "scripts": {
     "setup": "node scripts/setup.mjs && wrangler types && wrangler d1 migrations apply DB --local",
     "dev": "vite --strictPort",
@@ -29,8 +29,6 @@
     "cloudflare-workers",
     "cloudflare-d1",
     "email-notifications",
-    "resend",
-    "amazon-ses",
     "form-submissions"
   ],
   "license": "MIT",
@@ -43,7 +41,6 @@
     "@astryxdesign/core": "0.7.33",
     "@astryxdesign/theme-neutral": "0.7.33",
     "@stylexjs/stylex": "0.19.2",
-    "aws4fetch": "1.0.20",
     "better-auth": "1.7.31",
     "hono": "5.0.4",
     "lucide-react": "1.94.0",
