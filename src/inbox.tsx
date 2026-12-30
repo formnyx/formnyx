@@ -63,7 +63,7 @@ export function Inbox({
     }).toString();
   useEffect(() => {
     check([]);
-  }, [params, tick]);
+  }, [params, tick, project.role]);
   const storage =
     "formnyx.views.v1." + user + "." + project.id + "." + project.role;
   type Saved = {
@@ -166,6 +166,7 @@ export function Inbox({
           items: Entry[];
           nextCursor: string | null;
           accessLost?: boolean;
+          role?: string;
         }>(
           path + "/submissions?" + params,
           "GET",
@@ -174,13 +175,15 @@ export function Inbox({
           request.signal,
         );
         if (active) {
-          if (res.accessLost) {
+          if (res.accessLost || (res.role && res.role !== project.role)) {
             list([]);
             check([]);
             select(undefined);
             more(null);
             error(
-              "Project access lost. Refresh your workspace to choose another project.",
+              res.accessLost
+                ? "Project access lost. Refresh your workspace to choose another project."
+                : "Your project role changed. Refresh to load your current permissions.",
             );
             return;
           }
@@ -209,7 +212,7 @@ export function Inbox({
       clearTimeout(initial);
       clearTimeout(timer);
     };
-  }, [params, tick]);
+  }, [params, tick, project.role]);
   return (
     <>
       <details className="panel saved-filters">

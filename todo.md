@@ -7,6 +7,7 @@ Follow in order. Mark work complete only after recording the test and result in 
 - [x] Test late drawer responses, interrupted invitations, concurrent password recovery and lost delivery acknowledgements locally.
 - [x] Rehearse encrypted recovery for schema versions 8 through 12 and offline host reversal with synthetic data.
 - [x] Check browser framing, stale published forms, dashboard protection and role changes with local bindings.
+- [x] Rehearse a local address change and rollback. Confirm retired sessions stay invalid and the new receipt survives.
 - [ ] Rehearse the hosted deploy button on a fresh Free installation and record setup and sign-in CPU results.
 - [ ] Confirm real mailbox receipt and delivery history using an authorized test address. Compare queue diagnostics with account metrics.
 - [ ] Rehearse a deployed upgrade and recovery on isolated resources. Verify host ownership, sign-in, old links, notification URLs and restored IDs. Measure the pause.

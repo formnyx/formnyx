@@ -13,6 +13,12 @@ Tested a clean checkout of the staged application using Node 24, Chrome, local W
 | Alerts | After a simulated provider acceptance and loss of the receipt, a restarted runner kept the outcome unknown. Two acknowledged retry requests led to one audit entry and one extra simulated message. No real delivery inferred. |
 | Recovery | Schemas 8 through 12 round-tripped into offline SQLite. Expired backup maintenance was released exactly once. A separate 10,000-response synthetic fixture matched all IDs and payloads, with zero deliveries. Its local capture took 1.04 seconds and verification plus restore took 10.56 seconds. These times exclude network and D1 latency. |
 
+### Follow-up checks in Chrome
+
+- A project operator lost edit rights during a save. The server rejected the write with 403, stored tags stayed unchanged and the next successful inbox poll cleared the private note and selection. A legacy published form without the new embed settings still accepted one submission.
+- The password setup run moved a disposable installation between two loopback hostnames under maintenance. The old dashboard returned 503 and the old hosted link returned 404. After sign-in and a submission on the new address, switching back preserved exactly one receipt and rejected the retired session with 401. The drill waits for a fresh sign-in window after password recovery. It does not verify DNS ownership or real domain routing.
+- The follow-up passed `npm run check` including the deployment dry run, and all 11 Python tests.
+
 Hosted deployment, actual provider receipt, account quotas, production-scale pause length and rollback on isolated Cloudflare resources remain unverified for this candidate. See [launch checks](../todo.md).
 
 ## 24 December 2026 · External submissions and invitations

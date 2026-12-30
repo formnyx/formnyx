@@ -443,7 +443,7 @@ async function inbox(c: C, download = false) {
       z.uuid().parse(id),
     );
   }
-  const { results } = await sql(
+  const entries = sql(
     c,
     `SELECT s.id,s.form,f.name,s.created,s.payload,s.status,s.unread,s.rev,s.version,s.deleted,s.test,
  CASE WHEN ${allowed("s.project", staff)} THEN s.tags ELSE '[]' END tags,
@@ -452,7 +452,24 @@ async function inbox(c: C, download = false) {
     who(c),
     who(c),
     ...values,
-  ).all<{ id: string; created: number; payload: string; tags: string }>();
+  );
+  // Read role and rows in one D1 transaction, including empty filtered pages.
+  const [membership, page] = await c.env.DB.batch([
+    sql(
+      c,
+      "SELECT role FROM members WHERE project=? AND user=? AND " + ready,
+      project,
+      who(c),
+    ),
+    entries,
+  ]);
+  const member = membership.results[0] as { role: string } | undefined;
+  const results = page.results as {
+    id: string;
+    created: number;
+    payload: string;
+    tags: string;
+  }[];
   const rows = results.slice(0, 10).map((r) => ({
     ...r,
     tags: JSON.parse(r.tags),
@@ -461,24 +478,10 @@ async function inbox(c: C, download = false) {
   const nextCursor =
     results.length > 10 ? rows[9].created + "." + rows[9].id : null;
   if (!download) {
-    if (
-      !rows.length &&
-      !(await sql(
-        c,
-        "SELECT 1 FROM members WHERE project=? AND user=?",
-        project,
-        who(c),
-      ).first())
-    )
+    if (!member)
       return c.json({ items: [], nextCursor: null, accessLost: true });
-    return c.json({ items: rows, nextCursor });
+    return c.json({ items: rows, nextCursor, role: member.role });
   }
-  const member = await sql(
-    c,
-    "SELECT role FROM members WHERE project=? AND user=? AND " + ready,
-    project,
-    who(c),
-  ).first<{ role: string }>();
   if (!member) throw new Problem(404, "NOT_FOUND");
   if (member.role !== "owner" && member.role !== "manager")
     throw new Problem(403, "FORBIDDEN");

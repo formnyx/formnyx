@@ -1536,6 +1536,7 @@ try {
     await unchanged.getByRole("button", { name: "Send message" }).click();
     assert.equal((await sent).status(), 201);
     await unchanged.close();
+    let embeddedId = before.public;
     const framePage = await browser.newPage();
     // Virtual HTTPS hosts keep all traffic in the local fixture.
     await framePage.route("https://*.example/**", async (route) => {
@@ -1550,7 +1551,7 @@ try {
       const src =
         u.pathname === "/nested"
           ? "https://parent.example/"
-          : "https://forms.example/embed/" + before.public;
+          : "https://forms.example/embed/" + embeddedId;
       await route.fulfill({
         contentType: "text/html",
         body: '<iframe src="' + src + '"></iframe>',
@@ -1582,6 +1583,38 @@ try {
         false,
       );
     }
+    // Seed an installation-era published version without either new key.
+    const legacyDb = new DatabaseSync(resolve(dir, localDb));
+    embeddedId = randomBytes(16).toString("base64url");
+    const legacyId = crypto.randomUUID();
+    const legacyVersion = crypto.randomUUID();
+    const legacyText = JSON.stringify({ ...legacyConfig, embed: true });
+    try {
+      legacyDb
+        .prepare(
+          "INSERT INTO forms(id,project,public,name,draft,created) VALUES(?,?,?,?,?,?)",
+        )
+        .run(legacyId, project, embeddedId, "Legacy", legacyText, Date.now());
+      legacyDb
+        .prepare("INSERT INTO versions VALUES(?,?,?,?)")
+        .run(legacyVersion, legacyId, legacyText, Date.now());
+      legacyDb
+        .prepare("UPDATE forms SET status='active',version=? WHERE id=?")
+        .run(legacyVersion, legacyId);
+    } finally {
+      legacyDb.close();
+    }
+    await framePage.goto("https://other.example/");
+    await fill(embedded);
+    await embedded.getByRole("button", { name: "Send message" }).click();
+    await embedded
+      .getByText("Thanks for reaching out.")
+      .waitFor({ timeout: 10000 });
+    assert.equal(
+      (await latest()).filter((row) => row.form === legacyId).length,
+      1,
+    );
+    console.log("Legacy iframe submission stored exactly once");
     await framePage.close();
     const legacyDraft = { ...before.draft };
     delete legacyDraft.frameParents;
@@ -1677,6 +1710,94 @@ try {
       [savedId],
     );
     await click("Close");
+    const roleDb = new DatabaseSync(resolve(dir, localDb));
+    const setRole = (role) =>
+      roleDb
+        .prepare("UPDATE members SET role=? WHERE project=? AND user=?")
+        .run(role, project, viewer.user);
+    try {
+      roleDb
+        .prepare(
+          "INSERT INTO members(project,user,role) VALUES(?,?,'operator')",
+        )
+        .run(project, viewer.user);
+      const notes = path + "/submissions/" + savedId + "/notes";
+      assert.equal(
+        (
+          await ctx.post(notes, {
+            headers,
+            data: { body: "Operator-only fixture" },
+          })
+        ).status(),
+        201,
+      );
+      const search = async (id) =>
+        await (
+          await other.request.get(
+            path + "/projects/" + id + "/submissions?q=Open%20tab",
+          )
+        ).json();
+      assert.ok(
+        (await search(project)).items.some((row) => row.id === savedId),
+      );
+      assert.equal((await search(isolated)).accessLost, true);
+      await guest.clock.install();
+      await guest.goto(inboxURL);
+      await guest.bringToFront();
+      await guest.locator("button.entry").first().click();
+      await guest.getByText("Operator-only fixture").waitFor();
+      await guest.locator('.drawer input[name="tags"]').fill("must-not-save");
+      await guest.route(
+        "**/submissions/" + savedId,
+        async (route) => {
+          assert.equal(setRole("viewer").changes, 1);
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      const denied = guest.waitForResponse(
+        (r) =>
+          r.url().endsWith("/submissions/" + savedId) &&
+          r.request().method() === "PATCH",
+      );
+      await guest.getByRole("button", { name: "Save tags" }).click();
+      assert.equal((await denied).status(), 403);
+      await guest.clock.fastForward(31000);
+      await guest.getByText(/Your project role changed/).waitFor();
+      await expect(guest.locator(".drawer")).toHaveCount(0);
+      await expect(guest.getByText("Operator-only fixture")).toHaveCount(0);
+      assert.deepEqual(
+        (await search(project)).items.find((row) => row.id === savedId).tags,
+        [],
+      );
+      assert.deepEqual(
+        (await latest()).find((row) => row.id === savedId).tags,
+        ["workspace-check"],
+      );
+      assert.equal((await other.request.get(notes)).status(), 403);
+      assert.equal(setRole("manager").changes, 1);
+      assert.equal(
+        (await other.request.get(path + projectPath + "/export")).status(),
+        200,
+      );
+      assert.equal(
+        (
+          await other.request.get(path + "/projects/" + isolated + "/export")
+        ).status(),
+        404,
+      );
+      roleDb
+        .prepare("DELETE FROM members WHERE project=? AND user=?")
+        .run(project, viewer.user);
+      assert.equal((await search(project)).accessLost, true);
+      assert.equal((await other.request.get(notes)).status(), 404);
+      console.log(
+        "Role change during save, search and cross-project scope passed",
+      );
+    } finally {
+      roleDb.close();
+      await page.bringToFront();
+    }
     console.log("Project switch, drawer reload and saved response ID passed");
   }
   // Setup, invitations and recovery share the 12/minute AUTH_RATE bucket on localhost.
@@ -1684,6 +1805,7 @@ try {
   const remaining = joinFinished + 61000 - Date.now();
   if (remaining > 0)
     await new Promise((resolve) => setTimeout(resolve, remaining));
+  const recoveryStarted = Date.now();
   const second = await browser.newContext();
   const accountCall = (uri, data) =>
     second.request.post(path + uri, { headers, data });
@@ -1810,6 +1932,87 @@ try {
   console.log(
     "Second device sign-out, one-time recovery and password change passed",
   );
+  // Both hostnames resolve to this disposable loopback Worker. Never copy a
+  // production key, database or browser session into this fixture.
+  // The recovery race uses eleven of the twelve login attempts per minute.
+  // Give the two host logins a fresh window on fast runners.
+  const untilNextWindow = recoveryStarted + 61000 - Date.now();
+  if (untilNextWindow > 0)
+    await new Promise((resolve) => setTimeout(resolve, untilNextWindow));
+  const alternate = "http://localhost:" + port;
+  const migrated = await browser.newContext();
+  const pinDb = new DatabaseSync(resolve(dir, localDb));
+  const changePin = (from, to) => {
+    pinDb.exec("BEGIN IMMEDIATE");
+    try {
+      const gate = pinDb
+        .prepare(
+          "UPDATE installation SET maintenance=1 WHERE id=1 AND origin=? AND maintenance=0",
+        )
+        .run(from);
+      assert.equal(gate.changes, 1);
+      pinDb.exec("DELETE FROM session");
+      assert.equal(
+        pinDb
+          .prepare(
+            "UPDATE installation SET origin=?,maintenance=0 WHERE id=1 AND origin=? AND maintenance=1",
+          )
+          .run(to, from).changes,
+        1,
+      );
+      pinDb.exec("COMMIT");
+    } catch (e) {
+      pinDb.exec("ROLLBACK");
+      throw e;
+    }
+  };
+  const loginAt = async (origin) =>
+    migrated.request.post(origin + "/api/v1/auth/login", {
+      headers: { Origin: origin },
+      data: { email, password: race.password },
+    });
+  try {
+    assert.equal((await loginAt(base)).status(), 200);
+    assert.equal((await migrated.request.get(path + "/me")).status(), 200);
+    changePin(base, alternate);
+    assert.equal((await migrated.request.get(path + "/me")).status(), 503);
+    assert.equal((await migrated.request.get(hosted)).status(), 404);
+    assert.equal((await loginAt(alternate)).status(), 200);
+    assert.equal(
+      (await migrated.request.get(alternate + "/api/v1/me")).status(),
+      200,
+    );
+    assert.equal(
+      (await migrated.request.get(hosted.replace(base, alternate))).status(),
+      200,
+    );
+    const receipt = await migrated.request.post(
+      endpoint.replace(base, alternate),
+      { headers: { origin: alternate }, data },
+    );
+    assert.equal(receipt.status(), 201);
+    assert.equal(receipt.headers()["access-control-allow-origin"], "*");
+    const receiptId = (await receipt.json()).id;
+    changePin(alternate, base);
+    assert.equal((await migrated.request.get(path + "/me")).status(), 401);
+    assert.equal((await migrated.request.get(hosted)).status(), 200);
+    assert.equal(
+      (await migrated.request.get(hosted.replace(base, alternate))).status(),
+      404,
+    );
+    assert.equal(
+      pinDb
+        .prepare("SELECT count(*) n FROM submissions WHERE id=?")
+        .get(receiptId).n,
+      1,
+    );
+    console.log(
+      "Host change, sign-in, new receipt, rollback and retired session passed",
+    );
+  } finally {
+    pinDb.close();
+    await migrated.close();
+  }
 } finally {
   await browser?.close();
   await server.close();
