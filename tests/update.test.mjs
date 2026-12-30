@@ -20,7 +20,7 @@ test("Updates only accept newer stable versions and installation credentials", (
 test("Only a verified release can dispatch, without sending credentials to upstream", async (t) => {
   const server = await createServer({
     configFile: false,
-    server: { middlewareMode: true, hmr: false },
+    server: { middlewareMode: true, hmr: false, ws: false },
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => server.close());

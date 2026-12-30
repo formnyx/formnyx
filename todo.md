@@ -2,6 +2,16 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## Launch checks for the current branch
+
+- [x] Test late drawer responses, interrupted invitations, concurrent password recovery and lost delivery acknowledgements locally.
+- [x] Rehearse encrypted recovery for schema versions 8 through 12 and offline host reversal with synthetic data.
+- [x] Check browser framing, stale published forms, dashboard protection and role changes with local bindings.
+- [ ] Rehearse the hosted deploy button on a fresh Free installation and record setup and sign-in CPU results.
+- [ ] Confirm real mailbox receipt and delivery history using an authorized test address. Compare queue diagnostics with account metrics.
+- [ ] Rehearse a deployed upgrade and recovery on isolated resources. Verify host ownership, sign-in, old links, notification URLs and restored IDs. Measure the pause.
+- [ ] Review the candidate commit and evidence before publishing a release. Do not treat a passing local suite as live delivery proof.
+
 ## Deployment and team access · 24 December 2026
 
 - [x] Explain the private Git copy option, build token, D1, queue and preview protection. Keep public form traffic separate from team membership.

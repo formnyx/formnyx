@@ -1,14 +1,26 @@
 """Offline CLI invariants. Run from repo root with python -m unittest discover -s tests."""
 from contextlib import closing
+import csv
+import io
+import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from uuid import uuid4
-from tools.form_vault import initialize, sync
+from tools.form_vault import initialize, safe, sync
 
 
 class Vault(unittest.TestCase):
+    def test_csv_cells(self):
+        cases = json.loads(Path("tests/csv-cells.json").read_text(encoding="utf-8"))
+        output = io.StringIO(newline="")
+        csv.writer(output).writerow(safe(value) for value, _ in cases)
+        output.seek(0)
+        self.assertEqual(next(csv.reader(output)), [expected for _, expected in cases])
+        for _, expected in cases:
+            self.assertEqual(safe(expected), expected)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

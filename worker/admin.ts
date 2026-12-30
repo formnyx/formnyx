@@ -205,7 +205,13 @@ api.post("/projects/:p/forms", async (c) => {
       id,
       randomId(),
       config.name,
-      JSON.stringify(config),
+      JSON.stringify(
+        schema.parse({
+          ...config,
+          discoverable: config.discoverable ?? false,
+          frameParents: config.frameParents ?? [],
+        }),
+      ),
       Date.now(),
       c.req.param("p"),
       who(c),
@@ -231,12 +237,27 @@ api.get("/forms/:id", async (c) => {
 api.patch("/forms/:id", async (c) => {
   const v = schema.parse(await body(c)),
     rev = revision(c);
+  // Older editors omit policy keys. Preserve the saved values at the same revision.
+  if (v.discoverable === undefined || v.frameParents === undefined) {
+    const prev = await sql(
+      c,
+      `SELECT draft FROM forms WHERE id=? AND rev=? AND ${manager("forms.project")}`,
+      c.req.param("id"),
+      rev,
+      who(c),
+    ).first<{ draft: string }>();
+    if (prev) {
+      const old = JSON.parse(prev.draft) as Config;
+      v.discoverable ??= old.discoverable;
+      v.frameParents ??= old.frameParents;
+    }
+  }
   changed(
     await sql(
       c,
       `UPDATE forms SET name=?,draft=?,rev=rev+1 WHERE id=? AND rev=? AND ${manager("forms.project")}`,
       v.name,
-      JSON.stringify(v),
+      JSON.stringify(schema.parse(v)),
       c.req.param("id"),
       rev,
       who(c),
@@ -268,12 +289,24 @@ api.post("/forms/:id/publish", async (c) => {
   const id = c.req.param("id"),
     version = uuid(),
     rev = revision(c);
-  const [r] = await c.env.DB.batch([
+  // Both draft and live config use the schema serializer, including rules.
+  // Check the same permissions and revision inside the publication transaction.
+  const eligible = `id=? AND rev=? AND status!='archived' AND ${manager("forms.project")}
+  AND (json_extract(draft,'$.hosted')=0 OR json_array_length(draft,'$.fields')>0)
+  AND (json_extract(draft,'$.autoAssign') IS NULL OR EXISTS(SELECT 1 FROM members a WHERE a.project=forms.project AND a.user=json_extract(draft,'$.autoAssign') AND a.role!='viewer'))`;
+  const unchanged =
+    "EXISTS (SELECT 1 FROM versions v WHERE v.id=forms.version AND v.form=forms.id AND v.config=forms.draft)";
+  const [current, r] = await c.env.DB.batch([
     sql(
       c,
-      `INSERT INTO versions SELECT ?,id,draft,? FROM forms WHERE id=? AND rev=? AND status!='archived' AND ${manager("forms.project")}
-  AND (json_extract(draft,'$.hosted')=0 OR json_array_length(draft,'$.fields')>0)
-  AND (json_extract(draft,'$.autoAssign') IS NULL OR EXISTS(SELECT 1 FROM members a WHERE a.project=forms.project AND a.user=json_extract(draft,'$.autoAssign') AND a.role!='viewer'))`,
+      `SELECT version FROM forms WHERE ${eligible} AND ${unchanged}`,
+      id,
+      rev,
+      who(c),
+    ),
+    sql(
+      c,
+      `INSERT INTO versions SELECT ?,id,draft,? FROM forms WHERE ${eligible} AND NOT ${unchanged}`,
       version,
       Date.now(),
       id,
@@ -287,6 +320,11 @@ api.post("/forms/:id/publish", async (c) => {
       id,
     ),
   ]);
+  if (current.results.length)
+    return c.json({
+      version: (current.results[0] as { version: string }).version,
+      rev,
+    });
   changed(r);
   return c.json({ version, rev: rev + 1 });
 });
@@ -422,16 +460,28 @@ async function inbox(c: C, download = false) {
   }));
   const nextCursor =
     results.length > 10 ? rows[9].created + "." + rows[9].id : null;
-  if (!download) return c.json({ items: rows, nextCursor });
-  if (
-    !(await sql(
-      c,
-      `SELECT id FROM projects WHERE id=? AND ${manager("projects.id")}`,
-      project,
-      who(c),
-    ).first())
-  )
-    throw new Problem(404, "NOT_FOUND");
+  if (!download) {
+    if (
+      !rows.length &&
+      !(await sql(
+        c,
+        "SELECT 1 FROM members WHERE project=? AND user=?",
+        project,
+        who(c),
+      ).first())
+    )
+      return c.json({ items: [], nextCursor: null, accessLost: true });
+    return c.json({ items: rows, nextCursor });
+  }
+  const member = await sql(
+    c,
+    "SELECT role FROM members WHERE project=? AND user=? AND " + ready,
+    project,
+    who(c),
+  ).first<{ role: string }>();
+  if (!member) throw new Problem(404, "NOT_FOUND");
+  if (member.role !== "owner" && member.role !== "manager")
+    throw new Problem(403, "FORBIDDEN");
   c.header("X-Next-Cursor", nextCursor || "");
   if (q.format === "csv") {
     c.header("Content-Type", "text/csv; charset=utf-8");
@@ -472,18 +522,77 @@ api.post("/projects/:p/bulk", async (c) => {
     data.status,
     data.items.length,
   ).run();
-  changed(r);
+  if (!r.meta.changes) {
+    const membership = await sql(
+      c,
+      "SELECT role FROM members WHERE project=? AND user=?",
+      c.req.param("p"),
+      who(c),
+    ).first<{ role: string }>();
+    if (!membership) throw new Problem(404, "NOT_FOUND");
+    if (membership.role === "viewer") throw new Problem(403, "FORBIDDEN");
+    changed(r);
+  }
   return c.json({ updated: r.meta.changes });
 });
 api.get("/projects/:p/export", (c) => inbox(c, true));
-api.get("/submissions/:id/notes", (c) =>
-  items(
+// Diagnose only failed writes. Authorization stays in the mutation itself.
+async function checkWrite(
+  c: C,
+  result: D1Result,
+  assignee?: string | null,
+  restore = false,
+) {
+  if (result.meta.changes) return;
+  const row = await sql(
+    c,
+    `SELECT m.role,s.rev,s.deleted,s.purge_after,
+ EXISTS(SELECT 1 FROM members a WHERE a.project=s.project AND a.user=? AND a.role!='viewer') assignable
+ FROM submissions s JOIN members m ON m.project=s.project AND m.user=? WHERE s.id=? AND ${ready}`,
+    assignee ?? null,
+    who(c),
+    c.req.param("id"),
+  ).first<{
+    role: string;
+    rev: number;
+    deleted: number | null;
+    purge_after: number | null;
+    assignable: number;
+  }>();
+  if (!row) throw new Problem(404, "NOT_FOUND");
+  if (row.role === "viewer" || (restore && row.role === "operator"))
+    throw new Problem(403, "FORBIDDEN");
+  if (
+    restore
+      ? !row.purge_after || row.purge_after <= Date.now()
+      : row.deleted !== null
+  )
+    throw new Problem(404, "NOT_FOUND");
+  if (c.req.header("If-Match") && revision(c) !== row.rev) changed(result);
+  if (assignee != null && !row.assignable)
+    throw new Problem(
+      422,
+      "INVALID_ASSIGNEE",
+      "Choose a current owner, manager or operator.",
+    );
+  changed(result);
+}
+api.get("/submissions/:id/notes", async (c) => {
+  const membership = await sql(
+    c,
+    `SELECT m.role FROM submissions s JOIN members m ON m.project=s.project AND m.user=? WHERE s.id=? AND s.deleted IS NULL AND ${ready}`,
+    who(c),
+    c.req.param("id"),
+  ).first<{ role: string }>();
+  if (!membership) throw new Problem(404, "NOT_FOUND");
+  if (membership.role === "viewer") throw new Problem(403, "FORBIDDEN");
+  return items(
     c,
     `SELECT n.id,n.body,n.created,u.name FROM notes n JOIN user u ON u.id=n.user JOIN submissions s ON s.id=n.submission WHERE s.id=? AND s.deleted IS NULL AND ${allowed("s.project", staff)} ORDER BY n.created DESC LIMIT 50`,
     c.req.param("id"),
     who(c),
-  ),
-);
+  );
+});
 api.post("/submissions/:id/notes", async (c) => {
   const note = z
     .string()
@@ -491,7 +600,8 @@ api.post("/submissions/:id/notes", async (c) => {
     .min(1)
     .max(4000)
     .parse((await body(c)).body);
-  changed(
+  await checkWrite(
+    c,
     await sql(
       c,
       `INSERT INTO notes SELECT ?,id,?,?,? FROM submissions WHERE id=? AND deleted IS NULL AND ${allowed("submissions.project", staff)}`,
@@ -515,7 +625,8 @@ api.patch("/submissions/:id", async (c) => {
     })
     .strict()
     .parse(await body(c));
-  changed(
+  await checkWrite(
+    c,
     await sql(
       c,
       `UPDATE submissions SET tags=coalesce(?,tags),status=coalesce(?,status),unread=coalesce(?,unread),assignee=CASE WHEN ? THEN ? ELSE assignee END,rev=rev+1 WHERE id=? AND rev=? AND deleted IS NULL AND ${allowed("submissions.project", staff)} AND (? IS NULL OR EXISTS(SELECT 1 FROM members m WHERE m.user=? AND m.project=submissions.project AND m.role!='viewer'))`,
@@ -530,12 +641,14 @@ api.patch("/submissions/:id", async (c) => {
       patch.assigneeId ?? null,
       patch.assigneeId ?? null,
     ).run(),
+    patch.assigneeId,
   );
   return c.json({ ok: true });
 });
 api.delete("/submissions/:id", async (c) => {
   const now = Date.now();
-  changed(
+  await checkWrite(
+    c,
     await sql(
       c,
       `UPDATE submissions SET deleted=?,purge_after=?,rev=rev+1 WHERE id=? AND rev=? AND deleted IS NULL AND ${allowed("submissions.project", staff)}`,
@@ -549,7 +662,8 @@ api.delete("/submissions/:id", async (c) => {
   return c.json({ ok: true });
 });
 api.post("/trash/submission/:id/restore", async (c) => {
-  changed(
+  await checkWrite(
+    c,
     await sql(
       c,
       `UPDATE submissions SET deleted=NULL,purge_after=NULL,rev=rev+1 WHERE id=? AND rev=? AND purge_after>? AND ${manager("submissions.project")}`,
@@ -558,6 +672,8 @@ api.post("/trash/submission/:id/restore", async (c) => {
       Date.now(),
       who(c),
     ).run(),
+    null,
+    true,
   );
   return c.json({ ok: true });
 });

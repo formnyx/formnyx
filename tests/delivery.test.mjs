@@ -150,6 +150,34 @@ test("notification jobs are atomic, scoped, fenced and recoverable", async (t) =
   };
   await deliver(env, job("replaced").id);
   assert.equal(job("replaced").state, "sending");
+  // Provider accepted, but the worker stopped before persisting the receipt.
+  // Recreate the runner with the same durable storage and no in-process state.
+  let accepted = 0;
+  env.EMAIL.send = async () => {
+    accepted++;
+    return { messageId: "accepted" };
+  };
+  submit("restart");
+  const restartId = job("restart").id;
+  const prepare = env.DB.prepare;
+  env.DB.prepare = (q) => {
+    if (q.includes("UPDATE deliveries SET state=CASE WHEN ?='pending'")) {
+      throw Error("stopped before receipt");
+    }
+    return prepare(q);
+  };
+  await assert.rejects(deliver(env, restartId), /stopped before receipt/);
+  env.DB.prepare = prepare;
+  assert.equal(accepted, 1);
+  db.exec("UPDATE deliveries SET lease=0 WHERE submission='restart'");
+  const restarted = await import("../worker/runner.ts?restart");
+  await restarted.wakeDeliveries(env, Date.now());
+  assert.equal(job("restart").state, "unknown");
+  await Promise.all([
+    restarted.deliver(env, restartId),
+    deliver(env, restartId),
+  ]);
+  assert.equal(accepted, 1);
   submit("disabled");
   db.exec("UPDATE destinations SET state='disabled' WHERE id='x'");
   assert.equal(job("disabled").state, "cancelled");

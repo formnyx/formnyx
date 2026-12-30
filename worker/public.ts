@@ -56,7 +56,16 @@ async function lookup(c: C) {
   if (!/^[A-Za-z0-9_-]{22}$/.test(id))
     throw new Problem(404, "FORM_UNAVAILABLE");
   const ip = c.req.header("cf-connecting-ip") || "local";
-  if (!(await c.env.INGEST_RATE.limit({ key: ip + ":" + id })).success)
+  const bucket =
+    c.req.method === "POST"
+      ? "submit"
+      : c.req.method === "OPTIONS"
+        ? "preflight"
+        : "view";
+  if (
+    !(await c.env.INGEST_RATE.limit({ key: bucket + ":" + ip + ":" + id }))
+      .success
+  )
     throw new Problem(429, "RATE_LIMITED");
   const form = await sql(
     c,
@@ -65,7 +74,7 @@ async function lookup(c: C) {
   ).first<Form & { maintenance: number; origin: string }>();
   if (!form || form.origin !== new URL(c.req.url).origin)
     throw new Problem(404, "FORM_UNAVAILABLE");
-  if (form.maintenance) throw new Problem(503, "TEMPORARILY_UNAVAILABLE");
+  if (form.maintenance) throw new Problem(503, "MAINTENANCE");
   return { form, config: JSON.parse(form.config) as Config };
 }
 publicApp.get("/thanks", (c) =>
@@ -77,10 +86,13 @@ for (const path of ["s", "embed"]) {
       embed = path === "embed";
     if (!config.hosted || form.status !== "active" || (embed && !config.embed))
       throw new Problem(404, "FORM_UNAVAILABLE");
+    if (config.discoverable === false)
+      c.header("X-Robots-Tag", "noindex, nofollow");
     if (embed)
       c.header(
         "Content-Security-Policy",
-        "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors https:",
+        "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors " +
+          (config.frameParents?.join(" ") || "https:"),
       );
     return c.html(
       page(
@@ -96,22 +108,24 @@ for (const path of ["s", "embed"]) {
   });
 }
 function cors(c: C, config: Config) {
-  c.header("Access-Control-Expose-Headers", "Retry-After");
+  c.header("Access-Control-Expose-Headers", "Retry-After, X-Request-Id");
   const origin = c.req.header("origin");
   if (!config.origins.length) c.header("Access-Control-Allow-Origin", "*");
-  else if (origin) {
+  else {
+    c.header("Vary", "Origin");
+    if (!origin) return;
     if (
       !config.origins.includes(origin) &&
       origin !== new URL(c.req.url).origin
     )
       throw new Problem(403, "ORIGIN_DENIED");
     c.header("Access-Control-Allow-Origin", origin);
-    c.header("Vary", "Origin");
   }
 }
 publicApp.options("/f/:id", async (c) => {
   cors(c, (await lookup(c)).config);
   c.header("Access-Control-Allow-Methods", "POST");
+  c.header("Access-Control-Max-Age", "600");
   c.header(
     "Access-Control-Allow-Headers",
     "Accept, Content-Type, Idempotency-Key",
@@ -175,6 +189,12 @@ publicApp.post("/f/:id", async (c) => {
     meta[k] = data[k] as string;
     delete data[k];
   }
+  if (meta["cf-turnstile-response"])
+    throw new Problem(
+      422,
+      "UNVERIFIED_CHALLENGE",
+      "This form cannot verify Turnstile. Ask the site owner to configure server-side verification.",
+    );
   if (meta._form_hp) throw new Problem(403, "SPAM_CHECK_FAILED");
   const embed = meta._form_embed === "1";
   if (embed && (!config.hosted || !config.embed))
@@ -182,7 +202,8 @@ publicApp.post("/f/:id", async (c) => {
   if (embed)
     c.header(
       "Content-Security-Policy",
-      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors https:",
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors " +
+        (config.frameParents?.join(" ") || "https:"),
     );
   const header = c.req.header("idempotency-key"),
     key = header ?? meta._form_nonce;
@@ -326,11 +347,13 @@ publicApp.post("/f/:id", async (c) => {
             results.map((row) => ({ body: { v: 1, deliveryId: row.id } })),
           );
       })
-      .catch(() => {}),
+      .catch(() => console.warn("DELIVERY_WAKE_FAILED")),
   );
   if (config.autoAssign)
     c.executionCtx.waitUntil(
-      c.env.JOBS.send({ v: 1, eventId: id }).catch(() => {}),
+      c.env.JOBS.send({ v: 1, eventId: id }).catch(() =>
+        console.warn("EVENT_WAKE_FAILED"),
+      ),
     );
   return success(id, false);
 });

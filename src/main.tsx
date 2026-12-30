@@ -250,14 +250,17 @@ function SignIn({
                   data.proof = String(data.proof).trim();
                   await api("/auth/recover", "POST", data);
                 } else if (claim) await api("/setup/claim", "POST", data);
-                else if (join)
+                else if (join) {
                   await api("/auth/join", "POST", { ...data, proof: invite });
+                  register(false);
+                }
                 if (!claim && !current)
                   await api("/auth/login", "POST", {
                     email: data.email,
                     password: data.password,
                   });
                 if (invitation) {
+                  if (!current) setCurrent(String(data.email));
                   const accepted = await api<{ project: string }>(
                     "/invitations/accept",
                     "POST",

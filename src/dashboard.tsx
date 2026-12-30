@@ -418,6 +418,7 @@ function Dashboard({
           {tab === "Account" && <Account />}
           {tab === "Inbox" && (
             <Inbox
+              key={project.id}
               user={me.user}
               forms={rows}
               project={project}

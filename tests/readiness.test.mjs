@@ -8,7 +8,7 @@ import { createServer } from "vite";
 test("readiness agrees with setup, migrations and the claimed origin and key", async (t) => {
   const server = await createServer({
     configFile: false,
-    server: { middlewareMode: true, hmr: false },
+    server: { middlewareMode: true, hmr: false, ws: false },
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => server.close());
@@ -33,11 +33,44 @@ test("readiness agrees with setup, migrations and the claimed origin and key", a
     },
   };
   const origin = "https://forms.example.org";
-  async function check(ready) {
-    const health = await app.request(origin + "/healthz", {}, env);
+  const logs = [];
+  const logger = t.mock.method(console, "error", (line) =>
+    logs.push(JSON.parse(line)),
+  );
+  try {
+    const unavailable = await app.request(
+      origin + "/api/v1/setup/status?private=fixture",
+      {},
+      {
+        ...env,
+        DB: {
+          prepare() {
+            throw new Error("D1_ERROR: no such table: private_fixture");
+          },
+        },
+      },
+    );
+    const { error } = await unavailable.json();
+    assert.equal(unavailable.status, 503);
+    assert.equal(error.code, "SCHEMA_UNAVAILABLE");
+    assert.equal(error.requestId, unavailable.headers.get("X-Request-Id"));
+    assert.deepEqual(logs, [
+      {
+        requestId: error.requestId,
+        operation: "api",
+        status: 503,
+        category: "runtime",
+        code: "SCHEMA_UNAVAILABLE",
+      },
+    ]);
+  } finally {
+    logger.mock.restore();
+  }
+  async function check(ready, host = origin) {
+    const health = await app.request(host + "/healthz", {}, env);
     assert.equal(health.status, ready ? 200 : 503);
     assert.deepEqual(await health.json(), { ready });
-    const setup = await app.request(origin + "/api/v1/setup/status", {}, env);
+    const setup = await app.request(host + "/api/v1/setup/status", {}, env);
     assert.equal(setup.status, ready ? 200 : 503);
   }
   const apply = (name) => db.exec(readFileSync("migrations/" + name, "utf8"));
@@ -204,6 +237,19 @@ test("readiness agrees with setup, migrations and the claimed origin and key", a
   env.APP_MASTER_KEY = key();
   await check(false);
   env.APP_MASTER_KEY = master;
-  db.exec("UPDATE installation SET origin='https://other.example.org'");
+  const { seal, unseal } = await server.ssrLoadModule("/worker/provider.ts");
+  const destination = { id: "fixture", project: "test", channel: "email" };
+  const target = {
+    ...destination,
+    secret: await seal(master, instance, destination, "fixture mailbox"),
+  };
+  const next = "https://other.example.org";
+  db.prepare("UPDATE installation SET origin=?").run(next);
   await check(false);
+  await check(true, next);
+  assert.equal(await unseal(env, instance, target), "fixture mailbox");
+  db.prepare("UPDATE installation SET origin=?").run(origin);
+  await check(false, next);
+  await check(true);
+  assert.equal(await unseal(env, instance, target), "fixture mailbox");
 });

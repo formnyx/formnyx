@@ -57,9 +57,9 @@ Run `npm run setup` first. The full suite uses Node.js 24 and Python 3.12+ on th
 ## Using this build
 
 - Under **Account → Change password**, enter your current password, then enter and confirm a different password of 12–128 characters. Other sessions, recovery codes and backup devices are revoked. Create a fresh code and reconnect backups.
-- Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Forgot password?** at sign-in consumes it before attempting a reset. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
+- Open **Account** immediately after signing in. Generate a recovery code and store it separately offline. Replacing a code invalidates the previous one. **Forgot password?** prepares a reset before consuming your code. If preparation fails, retry the same code. Once the password change starts, the code cannot be reused. If confirmation is lost, try the new password first. If the password did not change, use an existing session to generate another code. A successful reset revokes existing sessions and backup devices. Generate another code afterward. There is no email fallback.
 - In **Studio → Rules**, set a condition for a field and add a tag or set a status. Try a sample JSON object with **Dry run**. Publish to apply changes. **History** copies an older version into the draft for review. You can pause intake under **Share**.
-- Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Text search covers 30 days by default. Choose 90 or 365 days to look further back. The date selector applies only when you enter text. Staff can filter by assignee or find unassigned work. Exports can contain personal data.
+- In the response drawer, use J and K outside inputs to move between responses. Save tags or add your private note before switching. If another teammate changes the response, copy your draft before refreshing. Use **Inbox** to select up to ten live responses for a status change. Refresh if a teammate edited one of them. Text search covers 30 days by default. Choose 90 or 365 days to look further back. The date selector applies only when you enter text. Staff can filter by assignee or find unassigned work. Exports can contain personal data.
 - **Alerts** and **Safety Net** are optional. The [operations guide](../OPERATIONS.md) covers notification setup, the response mirror and encrypted installation snapshots. The snapshot tool pauses intake during capture. Its restore target is an isolated offline SQLite file.
 
 - **Analytics** compares responses per form over two consecutive 30-day windows. Counts exclude tests, trash and spam. Status counts reflect the current status of responses created in the last 30 days.
@@ -78,3 +78,21 @@ Press **/** to focus search. Use **J** and **K** to open the next or previous re
 In Studio, a temporary connection failure triggers up to two automatic retries. Keep the tab open until **Draft saved** appears. Conflicting revisions still require review. If a save remains unsent, preserve the edited text before closing the tab.
 
 Project owners can use **Members → Recent project activity → Export activity JSON** to download the project log, including actor names and identifiers. The download stops above 10,000 events without producing a partial file. Store this data privately and remove it when the review is complete.
+
+## Upgrade notice for external forms using Turnstile
+
+Earlier endpoints discarded the reserved `cf-turnstile-response` field without verifying it. Before upgrading, check your website and form plugins for this field. This version rejects a nonempty token with HTTP 422 and `UNVERIFIED_CHALLENGE` before storing a response. Formnyx does not verify Turnstile. If you require a challenge, verify it on your own trusted server before forwarding the validated fields without the token. A public endpoint remains directly accessible. Do not describe it as challenge-protected. Built-in hosted forms and ordinary HTML integrations do not send this field.
+
+## Diagnosing an interrupted submission
+
+For a Worker error, keep the reference shown on the page or the JSON error's `requestId`. Operators can match a 5xx reference to the Worker log without collecting visitor answers. `MAINTENANCE` indicates a temporary pause. `SCHEMA_UNAVAILABLE` means to check the D1 binding and applied migrations before retrying. Respect Retry-After. After a lost response, retry the same payload with the original idempotency key. Without one, check the inbox before submitting again.
+
+Page views, browser preflight checks and submissions use separate rate-limit buckets per form and IP. Visitors behind a shared IP still share each bucket. Browsers can cache preflight permission for up to ten minutes. Formnyx checks the actual POST origin again. Origin restrictions help control browsers but cannot authenticate non-browser clients.
+
+## Resuming a team invitation
+
+If setup is interrupted, reopen the original private link before it expires and use the same email address. If the account already exists, sign in with its current password. If you already joined, open the dashboard and select the project. An expired or revoked link requires a new invitation. Registering alone does not grant project access.
+
+### Embedding and indexing
+
+New hosted pages ask crawlers to skip indexing by default. Existing pages retain their policy. Anyone with the link can still open a public page. In Studio, review the published embedding policy and inventory current sites before changing it. Include every ancestor of a nested iframe as a separate HTTPS origin, without a path or wildcard. An empty list allows any HTTPS parent when embedding is on. Publish to apply. This controls framing of /embed/ pages. Submission origins separately control cross-site form requests and browser responses. Neither setting authenticates a visitor.

@@ -63,6 +63,18 @@ try {
   page.on("response", (r) => {
     if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
   });
+  const localDb = readdirSync(dir, { recursive: true }).find((name) => {
+    if (!name.endsWith(".sqlite")) return false;
+    const db = new DatabaseSync(resolve(dir, name), { readOnly: true });
+    try {
+      return !!db
+        .prepare("SELECT name FROM sqlite_master WHERE name='recovery'")
+        .get();
+    } finally {
+      db.close();
+    }
+  });
+  assert.ok(localDb);
   function privateSetupLink() {
     for (const name of readdirSync(dir, { recursive: true })) {
       if (!name.endsWith(".sqlite")) continue;
@@ -251,7 +263,6 @@ try {
     console.log(
       "Private link, backup, verified signup, cleanup and login passed",
     );
-  const setupFinished = Date.now();
   await capture("dashboard", true);
   await click("New project");
   await page.getByLabel("Project name").waitFor();
@@ -358,6 +369,15 @@ try {
     assert.equal(replay.status, 200);
     assert.ok(ids.has(replay.receipt.id));
   }
+  for (const format of ["multipart", "urlencoded", "json"]) {
+    const challenge = await submitExternal(
+      format,
+      { ...data, "cf-turnstile-response": "synthetic" },
+      "challenge-smoke-0001",
+    );
+    assert.equal(challenge.status, 422);
+    assert.equal(challenge.receipt.error.code, "UNVERIFIED_CHALLENGE");
+  }
   const rejected = await submitExternal("multipart", { email: "bad" });
   assert.equal(rejected.status, 422);
   assert.equal(rejected.receipt.error.code, "VALIDATION_FAILED");
@@ -388,6 +408,106 @@ try {
   ).toBeEnabled();
   await page.keyboard.press("j");
   await page.getByRole("button", { name: "Close", exact: true }).waitFor();
+  const tagInput = page.locator('.drawer input[name="tags"]');
+  const noteDraft = page.getByLabel("Private note", { exact: true });
+  await tagInput.fill("first-draft");
+  await noteDraft.fill("private draft");
+  await page.getByRole("button", { name: "Close", exact: true }).focus();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.keyboard.press("j");
+  await expect(tagInput).toHaveValue("first-draft");
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.keyboard.press("j");
+  await expect(tagInput).toHaveValue("");
+  await expect(noteDraft).toHaveValue("");
+  await page.keyboard.press("k");
+  await expect(tagInput).toHaveValue("");
+  // Hold the first response's saved revision until the second drawer is open.
+  const held = Promise.withResolvers();
+  const committed = Promise.withResolvers();
+  await page.route(
+    "**/submissions/*",
+    async (route) => {
+      const result = await route.fetch();
+      committed.resolve(result.status());
+      await held.promise;
+      await route.fulfill({ response: result });
+    },
+    { times: 1 },
+  );
+  await tagInput.fill("saved-a");
+  await click("Save tags");
+  assert.equal(await committed.promise, 200);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.keyboard.press("j");
+  await expect(tagInput).toHaveValue("");
+  const inboxReload = page.waitForResponse((r) =>
+    r.url().includes("/submissions?"),
+  );
+  held.resolve();
+  await inboxReload;
+  await expect(tagInput).toHaveValue("");
+  await expect(page.getByLabel("Assign to", { exact: true })).toHaveValue("");
+  await page.keyboard.press("k");
+  await expect(tagInput).toHaveValue("saved-a");
+  for (const status of [200, 503]) {
+    const answer = Promise.withResolvers();
+    const requested = Promise.withResolvers();
+    await page.route(
+      "**/submissions/*/notes",
+      async (route) => {
+        requested.resolve();
+        await answer.promise;
+        await route.fulfill({
+          status,
+          json:
+            status === 200
+              ? {
+                  items: [
+                    {
+                      id: "late",
+                      name: "Other",
+                      body: "Late private text",
+                      created: 1,
+                    },
+                  ],
+                }
+              : { error: { message: "Late private error" } },
+        });
+      },
+      { times: 1 },
+    );
+    await page.keyboard.press("j");
+    await requested.promise;
+    await page.keyboard.press("k");
+    await expect(tagInput).toHaveValue("saved-a");
+    const arrived = page.waitForResponse(
+      (r) => r.url().endsWith("/notes") && r.status() === status,
+    );
+    answer.resolve();
+    await arrived;
+    await expect(page.locator(".drawer")).not.toContainText("Late private");
+  }
+  await page.route(
+    "**/submissions/*",
+    (route) =>
+      route.fulfill({
+        status: 409,
+        json: { error: { code: "CONFLICT", message: "Record changed" } },
+      }),
+    { times: 1 },
+  );
+  await tagInput.fill("keep-on-conflict");
+  await click("Save tags");
+  await expect(page.locator(".drawer [role=alert]")).toContainText(
+    "Record changed",
+  );
+  await expect(tagInput).toHaveValue("keep-on-conflict");
+  await tagInput.fill("saved-a");
+  console.log(
+    "Drawer draft isolation, delayed notes, conflict and delayed save passed",
+  );
   await page.keyboard.press("Escape");
   await page.locator(".entry").getByText("Retry", { exact: true }).click();
   page.on("dialog", (d) => d.accept());
@@ -454,6 +574,39 @@ try {
   guest.setDefaultTimeout(15000);
   await guest.goto(cancelled.link);
   await guest.getByText("Invitation unavailable").waitFor();
+  const joinData = {
+    name: "QA Viewer",
+    email: "viewer@example.org",
+    password,
+    proof: token,
+  };
+  const inviteDb = new DatabaseSync(resolve(dir, localDb));
+  try {
+    // Interrupt immediately after reservation, then after account creation.
+    inviteDb
+      .prepare(
+        "UPDATE invites SET pending_email=? WHERE used_by IS NULL AND role='viewer'",
+      )
+      .run(joinData.email);
+    assert.equal(
+      (
+        await post("/auth/join", {
+          ...joinData,
+          email: "different@example.org",
+        })
+      ).status(),
+      403,
+    );
+    assert.equal((await post("/auth/join", joinData)).status(), 201);
+    assert.equal(
+      inviteDb
+        .prepare("SELECT count(*) AS n FROM user WHERE email=?")
+        .get(joinData.email).n,
+      1,
+    );
+  } finally {
+    inviteDb.close();
+  }
   await guest.goto(invitationUrl);
   await guest.getByRole("heading", { name: "Join your team" }).waitFor();
   assert.ok(!guest.url().includes(token));
@@ -468,7 +621,32 @@ try {
   await expect(inviteField).toHaveCount(0);
   assert.equal((await post("/invitations/accept", { token })).status(), 409);
   const viewer = await (await other.request.get(path + "/me")).json();
+  const joinFinished = Date.now();
   const projectPath = "/projects/" + project;
+  const readViewer = async () =>
+    (await other.request.get(path + projectPath + "/submissions")).json();
+  const sample = (await readViewer()).items[0];
+  const notesURL = path + "/submissions/" + sample.id + "/notes";
+  assert.equal((await other.request.get(notesURL)).status(), 403);
+  assert.equal(
+    (
+      await post("/submissions/" + sample.id + "/notes", { body: "restricted" })
+    ).status(),
+    403,
+  );
+  const changeEntry = (client, data) =>
+    client.patch(path + "/submissions/" + sample.id, {
+      headers: { Origin: base, "If-Match": '"' + sample.rev + '"' },
+      data,
+    });
+  assert.equal(
+    (await changeEntry(other.request, { unread: true })).status(),
+    403,
+  );
+  assert.equal(
+    (await changeEntry(ctx, { assigneeId: viewer.user })).status(),
+    422,
+  );
   assert.equal(
     (await other.request.get(path + projectPath + "/audit")).status(),
     200,
@@ -495,7 +673,7 @@ try {
   assert.equal((await capabilities()).state, "needs_action");
   assert.equal(
     (await other.request.get(path + projectPath + "/export")).status(),
-    404,
+    403,
   );
   assert.equal(
     (
@@ -521,16 +699,48 @@ try {
     ).items.length,
     0,
   );
+  assert.equal((await readViewer()).accessLost, true);
+  assert.equal(
+    (await changeEntry(other.request, { unread: true })).status(),
+    404,
+  );
+  assert.equal((await other.request.get(notesURL)).status(), 404);
+  assert.equal(
+    (await other.request.get(path + projectPath + "/export")).status(),
+    404,
+  );
   console.log("Viewer export denial and immediate revocation passed");
   const again = await (
     await request(projectPath + "/members", { role: "operator" })
   ).json();
   await guest.goto(again.link);
+  // Lose the response only after the server has committed membership.
+  await guest.route(
+    "**/invitations/accept",
+    async (route) => {
+      const accepted = await route.fetch();
+      assert.equal(accepted.status(), 200);
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
   await guest.getByRole("button", { name: "Accept invitation" }).click();
-  await guest.waitForURL(base + "/app?project=" + project);
+  await guest.getByRole("alert").waitFor();
   assert.equal(
-    (await (await other.request.get(path + "/me")).json()).projects[0].role,
-    "operator",
+    (
+      await post("/invitations/accept", { token: again.link.split("#")[1] })
+    ).status(),
+    409,
+  );
+  const restoredProjects = (
+    await (await other.request.get(path + "/me")).json()
+  ).projects;
+  assert.equal(restoredProjects.length, 1);
+  assert.equal(restoredProjects[0].role, "operator");
+  assert.equal((await other.request.get(notesURL)).status(), 200);
+  assert.equal(
+    (await other.request.get(path + projectPath + "/export")).status(),
+    403,
   );
   await click("Refresh team");
   await page
@@ -660,6 +870,18 @@ try {
   assert.ok(nonces[0] && nonces[0] === nonces[1]);
   console.log("Dropped successful response retried with same nonce");
   const current = await (await ctx.get(path + "/forms/" + form.id)).json();
+  const repeatPublish = async (rev) => {
+    const result = await ctx.post(path + "/forms/" + form.id + "/publish", {
+      headers: { ...headers, "If-Match": '"' + rev + '"' },
+      data: {},
+    });
+    assert.equal(result.status(), 200);
+    return result.json();
+  };
+  assert.deepEqual(await repeatPublish(current.rev), {
+    version: current.version,
+    rev: current.rev,
+  });
   const rules = [
     {
       field: "message",
@@ -686,6 +908,15 @@ try {
     data: {},
   });
   assert.equal(published.status(), 200);
+  const live = await published.json();
+  assert.notEqual(live.version, current.version);
+  assert.deepEqual(await repeatPublish(live.rev), live);
+  const staleSubmission = await submitExternal("multipart", {
+    ...data,
+    _form_version: current.version,
+  });
+  assert.equal(staleSubmission.status, 409);
+  assert.equal(staleSubmission.receipt.error.code, "FORM_VERSION_CHANGED");
   assert.equal((await send()).status, 200);
   const fromRule = await sendFresh();
   async function sendFresh() {
@@ -918,6 +1149,41 @@ try {
   const messages = await simulatedMessages(3);
   assert.equal(messages.length, 3);
   assert.ok(!messages.join("").includes(data.email));
+  const deliveryDb = new DatabaseSync(resolve(dir, localDb));
+  try {
+    deliveryDb
+      .prepare("UPDATE deliveries SET state='unknown' WHERE id=?")
+      .run(history[0].id);
+  } finally {
+    deliveryDb.close();
+  }
+  const retryUrl = notifications + "/" + history[0].id + "/retry-unknown";
+  const review = { updated: history[0].updated, acceptDuplicate: true };
+  assert.equal((await request(retryUrl, {})).status(), 422);
+  assert.equal(
+    (await request(retryUrl, { ...review, updated: 0 })).status(),
+    409,
+  );
+  const replies = await Promise.all([
+    request(retryUrl, review),
+    request(retryUrl, review),
+  ]);
+  assert.deepEqual(replies.map((r) => r.status()).sort(), [200, 409]);
+  await simulatedMessages(4);
+  const auditDb = new DatabaseSync(resolve(dir, localDb), { readOnly: true });
+  try {
+    assert.equal(
+      auditDb
+        .prepare(
+          "SELECT count(*) n FROM audit WHERE action='notification_retry-unknown' AND target=?",
+        )
+        .get(history[0].id).n,
+      1,
+    );
+  } finally {
+    auditDb.close();
+  }
+  console.log("Explicit unknown delivery retry fenced and woken");
   await click("Disconnect email");
   await page
     .getByRole("button", { name: "Save and send verification email" })
@@ -962,7 +1228,19 @@ try {
     savedTargets.items.length > 0 &&
       savedTargets.items.every((x) => !("secret" in x)),
   );
-  assert.equal((await sendFresh()).status, 503);
+  const paused = await sendFresh();
+  assert.equal(paused.status, 503);
+  const problem = (await paused.json()).error;
+  assert.equal(problem.code, "MAINTENANCE");
+  assert.equal(problem.requestId, paused.headers.get("X-Request-Id"));
+  assert.equal(paused.headers.get("Retry-After"), "30");
+  const pausedPage = await fetch(hosted, { headers: { Accept: "text/html" } });
+  assert.equal(pausedPage.status, 503);
+  assert.ok(
+    (await pausedPage.text()).includes(
+      "Reference " + pausedPage.headers.get("X-Request-Id"),
+    ),
+  );
   assert.equal(
     (await fetch(kitUrl + "page/account", { headers: kitHeaders })).status,
     404,
@@ -1215,9 +1493,195 @@ try {
   console.log(
     "Template gallery, publishing, visitor submission and portable import passed",
   );
-  // Setup and recovery share the 12/minute AUTH_RATE bucket on localhost.
-  // Let setup attempts expire even on fast runners. Keep production limits intact.
-  const remaining = setupFinished + 61000 - Date.now();
+  {
+    const {
+      discoverable: _indexing,
+      frameParents: _parents,
+      ...legacyConfig
+    } = current.live;
+    const result = await request(projectPath + "/forms", {
+      ...legacyConfig,
+      embed: true,
+      frameParents: ["https://parent.example"],
+    });
+    assert.equal(result.status(), 201);
+    const url = path + "/forms/" + (await result.json()).id;
+    const getForm = async () => (await ctx.get(url)).json();
+    const push = async (rev) => {
+      const res = await ctx.post(url + "/publish", {
+        headers: { ...headers, "If-Match": '"' + rev + '"' },
+        data: {},
+      });
+      assert.equal(res.status(), 200);
+      return res.json();
+    };
+    await push((await getForm()).rev);
+    const before = await getForm();
+    const open = await browser.newPage();
+    const html = await open.goto(base + "/s/" + before.public);
+    assert.match(html.headers()["x-robots-tag"], /noindex/);
+    const fill = async (frame) => {
+      await frame.getByLabel("Full name").fill("Open tab");
+      await frame.getByLabel("Email address").fill("old@example.org");
+      await frame.getByLabel("Message").fill("Keep these answers");
+    };
+    await fill(open);
+    const unchanged = await browser.newPage();
+    await unchanged.goto(base + "/s/" + before.public);
+    await fill(unchanged);
+    assert.equal((await push(before.rev)).version, before.version);
+    const sent = unchanged.waitForResponse(
+      (r) => r.url() === base + "/f/" + before.public,
+    );
+    await unchanged.getByRole("button", { name: "Send message" }).click();
+    assert.equal((await sent).status(), 201);
+    await unchanged.close();
+    const framePage = await browser.newPage();
+    // Virtual HTTPS hosts keep all traffic in the local fixture.
+    await framePage.route("https://*.example/**", async (route) => {
+      const u = new URL(route.request().url());
+      if (u.hostname === "forms.example") {
+        const response = await route.fetch({
+          url: base + u.pathname,
+          headers: { ...route.request().headers(), origin: base },
+        });
+        return route.fulfill({ response });
+      }
+      const src =
+        u.pathname === "/nested"
+          ? "https://parent.example/"
+          : "https://forms.example/embed/" + before.public;
+      await route.fulfill({
+        contentType: "text/html",
+        body: '<iframe src="' + src + '"></iframe>',
+      });
+    });
+    await framePage.goto("https://parent.example/");
+    const embedded = framePage.frameLocator("iframe");
+    await fill(embedded);
+    await embedded.getByRole("button", { name: "Send message" }).click();
+    await embedded
+      .getByText("Thanks for reaching out.")
+      .waitFor({ timeout: 10000 });
+    for (const dest of [
+      "https://other.example/",
+      "https://other.example/nested",
+    ]) {
+      // Wait for Chrome's policy violation. The error document can commit
+      // after the outer load event, especially for nested cross-site frames.
+      const denied = framePage.waitForEvent("console", {
+        predicate: (event) =>
+          event.type() === "error" && event.text().includes("frame-ancestors"),
+        timeout: 10000,
+      });
+      await Promise.all([denied, framePage.goto(dest)]);
+      assert.equal(
+        framePage
+          .frames()
+          .some((f) => f.url().startsWith("https://forms.example/embed/")),
+        false,
+      );
+    }
+    await framePage.close();
+    const legacyDraft = { ...before.draft };
+    delete legacyDraft.frameParents;
+    delete legacyDraft.discoverable;
+    const updated = await ctx.patch(url, {
+      headers: { ...headers, "If-Match": '"' + before.rev + '"' },
+      data: {
+        ...legacyDraft,
+        fields: [
+          ...before.draft.fields,
+          { key: "extra", label: "Required now", type: "text", required: true },
+        ],
+      },
+    });
+    assert.equal(updated.status(), 200);
+    await push((await updated.json()).rev);
+    const policy = (await getForm()).live;
+    assert.deepEqual(policy.frameParents, ["https://parent.example"]);
+    assert.equal(policy.discoverable, false);
+    const ids = async () => (await latest()).map((row) => row.id);
+    const stored = await ids();
+    const blocked = open.waitForResponse(
+      (r) => r.url() === base + "/f/" + before.public,
+    );
+    await open.getByRole("button", { name: "Send message" }).click();
+    assert.equal((await blocked).status(), 409);
+    await expect(open.getByLabel("Message")).toHaveValue("Keep these answers");
+    assert.deepEqual(await ids(), stored);
+    await open.close();
+    const liveForm = await getForm();
+    const paused = await ctx.post(url + "/pause", {
+      headers: { ...headers, "If-Match": '"' + liveForm.rev + '"' },
+      data: {},
+    });
+    assert.equal(paused.status(), 200);
+    assert.equal((await ctx.get(base + "/s/" + before.public)).status(), 404);
+    const closed = await ctx.post(base + "/f/" + before.public, {
+      data: { ...data, extra: "closed" },
+    });
+    assert.equal(closed.status(), 404);
+    assert.deepEqual(await ids(), stored);
+    console.log(
+      "Chrome iframe ancestors, unchanged publish and changed required field passed",
+    );
+  }
+  {
+    const created = await request("/organizations/" + org + "/projects", {
+      name: "Isolated project",
+    });
+    assert.equal(created.status(), 201);
+    const isolated = (await created.json()).id;
+    const inboxURL = base + "/app/inbox?project=" + project;
+    const home = await page.goto(inboxURL);
+    assert.match(
+      home.headers()["content-security-policy"],
+      /frame-ancestors 'none'/,
+    );
+    const workspace = page.getByRole("combobox", {
+      name: "Workspace",
+      exact: true,
+    });
+    const entry = page.locator("button.entry").first();
+    await entry.click();
+    const tag = page.locator('.drawer input[name="tags"]');
+    await tag.fill("workspace-check");
+    const saving = page.waitForResponse(
+      (r) =>
+        r.request().method() === "PATCH" && r.url().includes("/submissions/"),
+    );
+    await click("Save tags");
+    const saved = await saving;
+    assert.equal(saved.status(), 200);
+    const savedId = saved.url().split("/").pop();
+    await expect(page.locator("button.entry").first()).toContainText(
+      "workspace-check",
+    );
+    await click("Close");
+    await workspace.selectOption(isolated);
+    await click("Inbox");
+    await page.getByText("No responses here", { exact: true }).waitFor();
+    await expect(page.locator(".drawer")).toHaveCount(0);
+    await expect(page.locator("button.entry")).toHaveCount(0);
+    await workspace.selectOption(project);
+    await click("Inbox");
+    await entry.waitFor();
+    await page.reload();
+    await entry.click();
+    await expect(tag).toHaveValue("workspace-check");
+    assert.deepEqual(
+      (await latest())
+        .filter((x) => x.tags.includes("workspace-check"))
+        .map((x) => x.id),
+      [savedId],
+    );
+    await click("Close");
+    console.log("Project switch, drawer reload and saved response ID passed");
+  }
+  // Setup, invitations and recovery share the 12/minute AUTH_RATE bucket on localhost.
+  // Let earlier auth attempts expire even on fast runners. Keep production limits intact.
+  const remaining = joinFinished + 61000 - Date.now();
   if (remaining > 0)
     await new Promise((resolve) => setTimeout(resolve, remaining));
   const second = await browser.newContext();
@@ -1270,6 +1734,19 @@ try {
     password: randomBytes(24).toString("hex"),
     proof: (await recovery.json()).proof,
   };
+  // Force a token creation failure only in the disposable local D1 database.
+  const db = new DatabaseSync(resolve(dir, localDb));
+  try {
+    db.exec(
+      "CREATE TRIGGER fail_token BEFORE INSERT ON verification BEGIN SELECT RAISE(ABORT, 'synthetic outage'); END",
+    );
+    const failed = await accountCall("/auth/recover", reset);
+    assert.equal(failed.status(), 503);
+    db.exec("DROP TRIGGER fail_token");
+    assert.equal(db.prepare("SELECT count(*) AS n FROM recovery").get().n, 1);
+  } finally {
+    db.close();
+  }
   const forgot = await second.newPage();
   await forgot.goto(base);
   await forgot.getByRole("button", { name: "Forgot password?" }).click();
@@ -1299,6 +1776,37 @@ try {
     ).status(),
     401,
   );
+  const proofAgain = await accountCall("/account/recovery", {});
+  assert.equal(proofAgain.status(), 201);
+  const race = {
+    ...reset,
+    proof: (await proofAgain.json()).proof,
+    password: randomBytes(24).toString("hex"),
+  };
+  // Lose the successful response after the Worker commits. Neither the
+  // competing request nor a subsequent retry may use the proof again.
+  const outcomes = [];
+  await forgot.route("**/auth/recover", async (route) => {
+    const response = await route.fetch();
+    outcomes.push(response.status());
+    if (response.ok()) await route.abort();
+    else await route.fulfill({ response });
+  });
+  const attempts = await forgot.evaluate(async (data) => {
+    const attempt = () =>
+      fetch("/api/v1/auth/recover", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(data),
+      })
+        .then((r) => r.status)
+        .catch(() => 0);
+    return Promise.all([attempt(), attempt()]);
+  }, race);
+  assert.deepEqual(outcomes.sort(), [200, 403]);
+  assert.deepEqual(attempts.sort(), [0, 403]);
+  assert.equal((await accountCall("/auth/recover", race)).status(), 403);
+  assert.equal((await second.request.get(path + "/me")).status(), 401);
   console.log(
     "Second device sign-out, one-time recovery and password change passed",
   );

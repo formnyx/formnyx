@@ -141,7 +141,7 @@ def sync(db, call):
 
 
 def safe(text):
-    return "'" + text if re.match(r"^(?:[\\t\\r\\n]|\\s*[=+@-])", text) else text
+    return "'" + text if re.match(r"^(?:[\t\r\n]|[\s\ufeff]*[=+@-])", text) else text
 
 
 def main():

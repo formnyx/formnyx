@@ -167,7 +167,8 @@ export async function checkInstallation(c: C) {
     key_check: string;
     origin: string;
   }>();
-  if (!row || row.maintenance || !valid(c.env.APP_MASTER_KEY))
+  if (row?.maintenance) throw new Problem(503, "MAINTENANCE");
+  if (!row || !valid(c.env.APP_MASTER_KEY))
     throw new Problem(503, "INSTALLATION_UNAVAILABLE");
   if (row.owner) {
     if (
@@ -415,10 +416,13 @@ api.post("/auth/join", async (c) => {
   const d = await hash(data.proof || "");
   const inv = await sql(
     c,
-    `UPDATE invites SET pending_email=? WHERE digest=? AND expires>? AND used_by IS NULL AND pending_email IS NULL AND ${ready} RETURNING digest`,
+    `UPDATE invites SET pending_email=? WHERE digest=? AND expires>? AND used_by IS NULL AND (pending_email IS NULL OR pending_email=?)
+    AND EXISTS(SELECT 1 FROM members m WHERE m.project=invites.project AND m.user=invites.issuer AND m.role='owner')
+    AND ${ready} RETURNING digest`,
     data.email.toLowerCase(),
     d,
     Date.now(),
+    data.email.toLowerCase(),
   ).first();
   if (!inv)
     throw new Problem(
@@ -426,6 +430,16 @@ api.post("/auth/join", async (c) => {
       "INVALID_INVITATION",
       "Use the email you registered with and sign in, or ask the project owner for a new link.",
     );
+  // An interrupted signup may already have created the account. The client
+  // must still authenticate and accept the unexpired link as that identity.
+  if (
+    await sql(
+      c,
+      "SELECT id FROM user WHERE email=?",
+      data.email.toLowerCase(),
+    ).first()
+  )
+    return c.json({ ok: true }, 201);
   await (
     await auth(c)
   ).api.signUpEmail({
@@ -441,26 +455,53 @@ api.post("/auth/recover", async (c) => {
   const { email, password, proof } = login
     .required({ proof: true })
     .parse(await body(c));
+  const digest = await hash(proof);
+  const invalid = new Problem(
+    403,
+    "INVALID_RECOVERY_CODE",
+    "Check your email and recovery code. Each code can be used only once.",
+  );
   const person = await sql(
     c,
-    `DELETE FROM recovery WHERE digest=? AND user=(SELECT id FROM user WHERE email=?) AND ${ready} RETURNING user`,
-    await hash(proof),
+    `SELECT user FROM recovery WHERE digest=? AND user=(SELECT id FROM user WHERE email=?) AND ${ready}`,
+    digest,
     email.toLowerCase(),
   ).first<{ user: string }>();
-  if (!person)
-    throw new Problem(
-      403,
-      "INVALID_RECOVERY_CODE",
-      "Check your email and recovery code. Each code can be used only once.",
-    );
-  // Keep the library token server-side. Only a high-entropy, single-use offline code opens this path.
+  if (!person) throw invalid;
+  // Token preparation is retryable. Only the winner of the conditional delete
+  // may use its server-side token, even if multiple preparations overlapped.
   let token = "";
   const a = await auth(c, (user, value) => {
     if (user === person.user) token = value;
   });
-  await a.api.requestPasswordReset({ body: { email } });
-  if (!token) throw new Problem(503, "RESET_UNAVAILABLE");
-  await a.api.resetPassword({ body: { token, newPassword: password } });
+  const unavailable = new Problem(
+    503,
+    "RESET_UNAVAILABLE",
+    "Reset could not start. Wait a minute and try the same code again.",
+  );
+  try {
+    await a.api.requestPasswordReset({ body: { email } });
+  } catch {
+    throw unavailable;
+  }
+  if (!token) throw unavailable;
+  const consumed = await sql(
+    c,
+    `DELETE FROM recovery WHERE digest=? AND user=? AND ${ready} RETURNING user`,
+    digest,
+    person.user,
+  ).first();
+  if (!consumed) throw invalid;
+  try {
+    await a.api.resetPassword({ body: { token, newPassword: password } });
+  } catch {
+    // The password write may already have committed. Never re-arm this code.
+    throw new Problem(
+      503,
+      "RESET_UNCONFIRMED",
+      "This code was used. Try signing in with the new password. If needed, use an existing signed-in device to create a new recovery code.",
+    );
+  }
   return c.json({ ok: true });
 });
 api.use("*", async (c, next) => {

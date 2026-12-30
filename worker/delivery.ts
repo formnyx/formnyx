@@ -240,7 +240,7 @@ api.post(base + "/:id/test", async (c) => {
 api.post(base + "/:id/:action", async (c) => {
   fresh(c);
   const action = z
-    .enum(["enable", "disable", "replay"])
+    .enum(["enable", "disable", "replay", "retry-unknown"])
     .parse(c.req.param("action"));
   const id = z.string().min(1).parse(c.req.param("id"));
   if (action === "enable") {
@@ -276,24 +276,43 @@ api.post(base + "/:id/:action", async (c) => {
       );
     return c.json({ ok: true });
   }
-  const q =
-    action === "replay"
-      ? sql(
-          c,
-          `UPDATE deliveries SET state='pending',due=?,updated=?,attempts=0 WHERE id=? AND project=? AND ${allowed("deliveries.project")} AND state='failed' AND EXISTS(SELECT 1 FROM destinations WHERE id=deliveries.destination AND state='active') AND EXISTS(SELECT 1 FROM submissions WHERE id=deliveries.submission AND deleted IS NULL AND status!='spam')`,
-          Date.now(),
-          Date.now(),
-          id,
-          ...scope(c),
-        )
-      : sql(
-          c,
-          `UPDATE destinations SET state='disabled',secret='' WHERE id=? AND project=? AND ${owner("destinations.project")} AND state!='disabled'`,
-          id,
-          ...scope(c),
-        );
+  const review =
+    action === "retry-unknown"
+      ? z
+          .object({
+            updated: z.number().int().safe(),
+            acceptDuplicate: z.literal(true),
+          })
+          .strict()
+          .parse(await body(c))
+      : null;
+  const replay = action === "replay" || !!review;
+  const now = Date.now();
+  const q = replay
+    ? sql(
+        c,
+        `UPDATE deliveries SET state='pending',due=?,updated=?,attempts=0 WHERE id=? AND project=? AND ${review ? owner("deliveries.project") : allowed("deliveries.project")} AND ${review ? "state='unknown' AND updated=?" : "state='failed'"} AND EXISTS(SELECT 1 FROM destinations WHERE id=deliveries.destination AND state='active') AND EXISTS(SELECT 1 FROM submissions WHERE id=deliveries.submission AND deleted IS NULL AND status!='spam')`,
+        now,
+        now,
+        id,
+        ...scope(c),
+        ...(review ? [review.updated] : []),
+      )
+    : sql(
+        c,
+        `UPDATE destinations SET state='disabled',secret='' WHERE id=? AND project=? AND ${owner("destinations.project")} AND state!='disabled'`,
+        id,
+        ...scope(c),
+      );
   const [r] = await c.env.DB.batch([q, log(c, "notification_" + action, id)]);
   changed(r);
+  if (replay)
+    c.executionCtx.waitUntil(
+      c.env.JOBS.send({ v: 1, deliveryId: id }).catch(() =>
+        console.warn("DELIVERY_WAKE_FAILED"),
+      ),
+    );
+
   return c.json({ ok: true });
 });
 

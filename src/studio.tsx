@@ -441,13 +441,46 @@ export default function Studio({
                     {
                       hosted: "Hosted page",
                       strict: "Reject unknown fields",
-                      embed: "Allow any HTTPS parent to embed",
+                      embed: "Allow iframe embedding",
                     }[k]
                   }
                 </label>
               ))}
               <label>
-                Allowed HTTPS origins, one per line
+                <input
+                  type="checkbox"
+                  checked={d.discoverable !== false}
+                  onChange={(e) => update({ discoverable: e.target.checked })}
+                />
+                Allow search engines to index the hosted page
+              </label>
+              {d.embed && (
+                <label>
+                  Allowed HTTPS iframe parents, one per line
+                  <textarea
+                    value={d.frameParents?.join("\n") ?? ""}
+                    placeholder="Any HTTPS parent"
+                    onChange={(e) =>
+                      update({
+                        frameParents: e.target.value
+                          ? e.target.value.split("\n")
+                          : [],
+                      })
+                    }
+                  />
+                  <small>
+                    Published policy:{" "}
+                    {!form.live?.embed
+                      ? "Embedding off"
+                      : form.live.frameParents?.join(", ") ||
+                        "Any HTTPS parent"}
+                    . Check all existing sites and nested parents before
+                    publishing. Empty allows all HTTPS parents.
+                  </small>
+                </label>
+              )}
+              <label>
+                Allowed HTTPS origins for submissions, one per line
                 <textarea
                   placeholder="All origins"
                   value={d.origins.join("\n")}

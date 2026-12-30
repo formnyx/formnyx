@@ -1,5 +1,20 @@
 # Verification record
 
+## 30 December 2026 · Local launch checks
+
+Tested a clean checkout of the staged application using Node 24, Chrome, local Worker bindings, SQLite and age v1.4.0. Run `npm ci`, `npm run setup` and `npm run verify` with BROWSER_CHANNEL set to chrome and age plus age-keygen on PATH. All fixtures use synthetic data.
+
+| Check | Result |
+|---|---|
+| Build and contracts | 48 Node tests and 11 Python tests passed. Type checking, site checks at five widths and Worker deployment dry run passed. |
+| Submissions | An unchanged publish kept the version and an already open page submitted successfully. Adding a required field left the old tab's answers visible with a 409 and no new receipt. A paused form rejected new submissions. |
+| Browser policy | The permitted parent submitted. Chrome reported a frame-ancestors violation for an unlisted parent and an unlisted outer frame. The dashboard blocked framing. An older editor payload preserved the policy. |
+| Workspace | A saved tag stayed on the expected submission ID across project changes and reload. An interrupted acceptance preserved one membership. Viewer and operator export attempts returned 403 and a removed user received 404. |
+| Alerts | After a simulated provider acceptance and loss of the receipt, a restarted runner kept the outcome unknown. Two acknowledged retry requests led to one audit entry and one extra simulated message. No real delivery inferred. |
+| Recovery | Schemas 8 through 12 round-tripped into offline SQLite. Expired backup maintenance was released exactly once. A separate 10,000-response synthetic fixture matched all IDs and payloads, with zero deliveries. Its local capture took 1.04 seconds and verification plus restore took 10.56 seconds. These times exclude network and D1 latency. |
+
+Hosted deployment, actual provider receipt, account quotas, production-scale pause length and rollback on isolated Cloudflare resources remain unverified for this candidate. See [launch checks](../todo.md).
+
 ## 24 December 2026 · External submissions and invitations
 
 | Test | Observed result |

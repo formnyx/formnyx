@@ -1,0 +1,18 @@
+[
+  ["tom", "tom"],
+  ["reply", "reply"],
+  ["new", "new"],
+  ["\\path", "\\path"],
+  ["caf\u00e9, \"quoted\"", "caf\u00e9, \"quoted\""],
+  ["  normal", "  normal"],
+  ["{\"email\":\"=value\"}", "{\"email\":\"=value\"}"],
+  ["'=value", "'=value"],
+  ["\tvalue", "'\tvalue"],
+  ["\rvalue", "'\rvalue"],
+  ["\nvalue", "'\nvalue"],
+  ["  =1", "'  =1"],
+  [" +1", "' +1"],
+  [" -1", "' -1"],
+  [" @name", "' @name"],
+  ["\ufeff=1", "'\ufeff=1"]
+]

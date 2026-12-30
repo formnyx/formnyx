@@ -26,3 +26,7 @@ An installation without the binding can still use Cloudflare’s REST API with a
 - **Invalid code** — Use the latest code within 15 minutes. The screen shows the expiry time and remaining attempts. Five wrong guesses invalidate it. Wait 30 seconds between verification requests. Requesting another code replaces the old one.
 - **Wrong sender** — Gmail can receive alerts. It cannot act as your Cloudflare sending domain. Check any `EMAIL_FROM` or `EMAIL_TO` restrictions and the [binding configuration](https://developers.cloudflare.com/email-service/configuration/send-bindings/).
 - **Settings unavailable** — Sign in again as the project owner before changing a destination. Check the scheduler and queue in Safety Net if a live submission never leaves the queue.
+
+## When delivery is uncertain
+
+Accepted means the provider took the message. If the outcome is unknown, check provider records before retrying. Formnyx never retries an unknown result automatically. An owner with a fresh session can use **Review and retry** to acknowledge the risk of duplicate mail. This action is audited. If a queue wake fails, look for DELIVERY_WAKE_FAILED in Worker logs. The scheduled scan can pick up pending work without another form submission.

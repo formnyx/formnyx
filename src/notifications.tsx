@@ -527,6 +527,20 @@ export function Notifications({
             <small className="grow">
               {date(d.updated)} · Attempts {d.attempts}
             </small>
+            {owner && d.state === "unknown" && !!d.active && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  act(
+                    "/" + d.id + "/retry-unknown",
+                    "Check your provider first. The original alert may have arrived. Send again and accept the risk of a duplicate?",
+                    { updated: d.updated, acceptDuplicate: true },
+                  )
+                }
+              >
+                Review and retry
+              </button>
+            )}
             {d.state === "failed" && !!d.active && (
               <button
                 disabled={busy}

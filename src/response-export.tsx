@@ -28,12 +28,16 @@ export function ResponseExport({ path, params, disabled }: Props) {
           signal: request.signal,
           redirect: "error",
         });
-        if (!response.ok)
+        if (!response.ok) {
+          const failure = (await response.json().catch(() => null)) as {
+            error?: { code?: string };
+          } | null;
           throw new Error(
-            response.status === 403
+            failure?.error?.code === "SIGN_IN_AGAIN" || response.status === 401
               ? "Sign in again before exporting."
               : "Export failed. Check your access and try again.",
           );
+        }
         const blob = await response.blob();
         bytes += blob.size;
         if (bytes > 20 * 1024 * 1024)

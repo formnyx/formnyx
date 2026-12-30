@@ -58,18 +58,57 @@ class Recovery(unittest.TestCase):
         self.folder = Path(folder.name)
         self.source = Fixture()
 
+    def test_schema_projection(self):
+        # Require an explicit recovery decision for every new table and field.
+        excluded = {
+            "installation", "kit_freeze", "formnyx_setup",  # new installation
+            "session", "account", "verification", "invites", "recovery", "email_confirmations",
+            "vault_devices", "vault_changes", "vault_state",  # pair again, rebuild mirror
+            "dedupe", "events",  # never resume stale side effects
+        }
+        omitted = {
+            "user": {"image", "updatedAt", "createdAt", "emailVerified"},
+            "destinations": {"secret"},
+            "deliveries": {"lease", "due", "fence"},
+        }
+        root = Path(__file__).resolve().parents[1]
+        with contextlib.closing(sqlite3.connect(":memory:")) as db:
+            for migration in sorted((root / "migrations").glob("*.sql")):
+                db.executescript(migration.read_text(encoding="utf8"))
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertEqual(tables, set(FIELDS) | excluded)
+            for name, projection in FIELDS.items():
+                actual = {row[1] for row in db.execute(f'PRAGMA table_info("{name}")')}
+                self.assertEqual(set(projection.split(",")), actual - omitted.get(name, set()), name)
+
     @unittest.skipUnless(shutil.which("age") and shutil.which("age-keygen"), "Requires age v1.4.0")
     def test_previous_archive_still_restores(self):
-        self.source.schema_version = 11
         key = self.folder / "old-key"
-        archive = self.folder / "old.age"
-        target = self.folder / "restored.sqlite"
         subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
-        create(self.source, "test", "", archive, key)
-        verify(archive, key, self.folder, target)
-        with contextlib.closing(sqlite3.connect(target)) as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM submissions").fetchone(), (1,))
-            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+        for version in range(8, 13):
+            with self.subTest(version=version):
+                self.source = Fixture()
+                self.source.schema_version = version
+                archive = self.folder / f"v{version}.age"
+                target = self.folder / f"restored-{version}.sqlite"
+                create(self.source, "test", "", archive, key)
+                verify(archive, key, self.folder, target)
+                with contextlib.closing(sqlite3.connect(target)) as db:
+                    for table in ("versions", "submissions", "forms"):
+                        self.assertEqual(db.execute(f"SELECT id FROM {table}").fetchall(),
+                                         [(item["id"],) for item in self.source.rows[table]])
+                    self.assertEqual(db.execute("SELECT public,status FROM forms").fetchone(), ("public","paused"))
+                    self.assertEqual(json.loads(db.execute("SELECT data FROM historical WHERE kind='members'").fetchone()[0]),
+                                     self.source.rows["members"][0])
+                    for table in ("session","members","events","deliveries","destinations","account"):
+                        self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,))
+                    self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+
+    def test_unknown_schema_releases_freeze(self):
+        self.source.schema_version = 13
+        with self.assertRaises(ValueError):
+            self.source.snapshot(self.folder, "test", "")
+        self.assertTrue(self.source.closed)
 
     def test_large_capture_never_freezes(self):
         self.source.pages = 20000

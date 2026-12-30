@@ -38,6 +38,33 @@ export const schema = z
     description: z.string().max(1000),
     hosted: z.boolean(),
     embed: z.boolean(),
+    discoverable: z.boolean().optional(),
+    frameParents: z
+      .array(
+        z
+          .string()
+          .trim()
+          .max(250)
+          .transform((input, ctx) => {
+            try {
+              const u = new URL(input);
+              if (
+                /^https:\/\/[a-z0-9.-]+(?::\d+)?\/?$/i.test(input) &&
+                u.pathname === "/" &&
+                !u.hostname.endsWith(".")
+              )
+                return u.origin;
+            } catch {}
+            ctx.addIssue({
+              code: "custom",
+              message:
+                "Enter a specific HTTPS parent origin without paths or wildcards.",
+            });
+            return z.NEVER;
+          }),
+      )
+      .max(20)
+      .optional(),
     strict: z.boolean(),
     fields: z.array(field).max(50),
     success: z.string().trim().min(1).max(240),

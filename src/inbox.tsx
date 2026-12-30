@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trash2, Search, Undo2, Mail, MailOpen, X } from "lucide-react";
 import {
   api,
@@ -9,7 +9,7 @@ import {
   type Member,
 } from "./client";
 const statuses = ["new", "in_progress", "resolved", "spam", "archived"];
-type Note = { name: string; body: string; created: number };
+type Note = { id: string; name: string; body: string; created: number };
 import { ResponseExport } from "./response-export";
 export function Inbox({
   user,
@@ -37,7 +37,7 @@ export function Inbox({
     cursor = history.at(-1) ?? "",
     [next, more] = useState<string | null>(null),
     [selected, select] = useState<Entry>(),
-    [notes, update] = useState<Note[]>([]),
+    drawer = useRef<HTMLDialogElement>(null),
     [err, error] = useState(""),
     [tick, reload] = useState(0),
     [loading, wait] = useState(true);
@@ -93,6 +93,15 @@ export function Inbox({
     }
   });
   const [label, nameView] = useState("");
+  function discard() {
+    const el = drawer.current;
+    const tags = el?.querySelector<HTMLInputElement>('input[name="tags"]');
+    const note = el?.querySelector("textarea");
+    return (
+      (!note?.value && tags?.value === tags?.defaultValue) ||
+      confirm("Discard unsaved tags or private note?")
+    );
+  }
   function remember(next: Saved[]) {
     try {
       localStorage.setItem(storage, JSON.stringify(next));
@@ -116,10 +125,7 @@ export function Inbox({
           e.target.closest("input,textarea,select,[contenteditable]"))
       )
         return;
-      if (e.key === "Escape" && selected) {
-        select(undefined);
-        return;
-      }
+
       if (e.key === "/" && !selected) {
         e.preventDefault();
         document
@@ -139,6 +145,7 @@ export function Inbox({
               entries.length - 1,
               Math.max(0, index + (e.key === "j" ? 1 : -1)),
             );
+      if (entries[target].id === selected?.id || !discard()) return;
       select(entries[target]);
       document
         .querySelectorAll<HTMLElement>(".entry")
@@ -155,7 +162,11 @@ export function Inbox({
     more(null);
     async function load() {
       try {
-        const res = await api<{ items: Entry[]; nextCursor: string | null }>(
+        const res = await api<{
+          items: Entry[];
+          nextCursor: string | null;
+          accessLost?: boolean;
+        }>(
           path + "/submissions?" + params,
           "GET",
           undefined,
@@ -163,6 +174,16 @@ export function Inbox({
           request.signal,
         );
         if (active) {
+          if (res.accessLost) {
+            list([]);
+            check([]);
+            select(undefined);
+            more(null);
+            error(
+              "Project access lost. Refresh your workspace to choose another project.",
+            );
+            return;
+          }
           list(res.items);
           more(res.nextCursor);
           error("");
@@ -189,43 +210,6 @@ export function Inbox({
       clearTimeout(timer);
     };
   }, [params, tick]);
-  useEffect(() => {
-    update([]);
-    let current = true;
-    if (selected && staff && !selected.deleted)
-      api<{ items: Note[] }>("/submissions/" + selected.id + "/notes")
-        .then((r) => {
-          if (current) update(r.items);
-        })
-        .catch((e) => error(message(e)));
-    return () => {
-      current = false;
-    };
-  }, [selected, tick]);
-  async function change(
-    e: Entry,
-    data: Record<string, unknown> | "trash" | "restore",
-  ) {
-    if (
-      data === "trash" &&
-      !confirm("Move this response to trash for 30 days?")
-    )
-      return;
-    try {
-      await api(
-        data === "restore"
-          ? "/trash/submission/" + e.id + "/restore"
-          : "/submissions/" + e.id,
-        data === "trash" ? "DELETE" : data === "restore" ? "POST" : "PATCH",
-        typeof data === "object" ? data : {},
-        e.rev,
-      );
-      select(undefined);
-      reload(tick + 1);
-    } catch (ex) {
-      error(message(ex));
-    }
-  }
   return (
     <>
       <details className="panel saved-filters">
@@ -558,139 +542,17 @@ export function Inbox({
         )}
       </div>
       {selected && (
-        <dialog
-          ref={(el) => {
-            if (el && !el.open) el.showModal();
-          }}
-          onCancel={() => select(undefined)}
-          className="drawer"
-        >
-          <div className="row">
-            <b className="grow">{selected.name}</b>
-            <button
-              className="icon"
-              aria-label="Close"
-              onClick={() => select(undefined)}
-            >
-              <X />
-            </button>
-          </div>
-          <small>{date(selected.created)}</small>
-          {Object.entries(selected.payload).map(([k, v]) => (
-            <div className="answer" key={k}>
-              <small>{k}</small>
-              <Answer value={v} />
-            </div>
-          ))}
-          {staff && !selected.deleted && (
-            <div className="stack">
-              <div className="row">
-                <select
-                  value={selected.status}
-                  aria-label="Status"
-                  onChange={(e) => change(selected, { status: e.target.value })}
-                >
-                  {statuses.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => change(selected, { unread: !selected.unread })}
-                >
-                  {selected.unread ? "Mark read" : "Mark unread"}
-                </button>
-                <button
-                  title="Move to trash"
-                  aria-label="Move to trash"
-                  onClick={() => change(selected, "trash")}
-                >
-                  <Trash2 />
-                </button>
-              </div>
-              <select
-                aria-label="Assign to"
-                defaultValue={selected.assignee || ""}
-                onChange={(e) =>
-                  change(selected, {
-                    assigneeId:
-                      e.target.value === "none" ? null : e.target.value,
-                  })
-                }
-              >
-                <option disabled value="">
-                  Assign to…
-                </option>
-                <option value="none">Unassign</option>
-                {members
-                  .filter((m) => m.role !== "viewer")
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-              </select>
-              <form
-                className="row"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  change(selected, {
-                    tags: String(new FormData(event.currentTarget).get("tags"))
-                      .split(",")
-                      .map((t) => t.trim())
-                      .filter(Boolean),
-                  });
-                }}
-              >
-                <label className="grow">
-                  Tags, comma separated
-                  <input name="tags" defaultValue={selected.tags.join(", ")} />
-                </label>
-                <button>Save tags</button>
-              </form>
-              <h3>Private notes</h3>
-              {notes.map((n) => (
-                <div key={n.created}>
-                  <small>
-                    {n.name} · {date(n.created)}
-                  </small>
-                  <p>{n.body}</p>
-                </div>
-              ))}
-              <form
-                className="stack"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const form = e.currentTarget;
-                  try {
-                    await api(
-                      "/submissions/" + selected.id + "/notes",
-                      "POST",
-                      { body: new FormData(form).get("text") },
-                    );
-                    form.reset();
-                    reload(tick + 1);
-                  } catch (ex) {
-                    error(message(ex));
-                  }
-                }}
-              >
-                <textarea
-                  name="text"
-                  required
-                  aria-label="Private note"
-                  placeholder="Add a note for your team"
-                />
-                <button>Add note</button>
-              </form>
-            </div>
-          )}
-          {manager && !!selected.deleted && (
-            <button onClick={() => change(selected, "restore")}>
-              <Undo2 /> Restore response
-            </button>
-          )}
-          {err && <p className="error">{err}</p>}
-        </dialog>
+        <Drawer
+          key={selected.id}
+          initial={selected}
+          members={members}
+          manager={manager}
+          staff={staff}
+          drawer={drawer}
+          discard={discard}
+          close={() => select(undefined)}
+          refresh={() => reload((n) => n + 1)}
+        />
       )}
     </>
   );
@@ -722,5 +584,241 @@ function Answer({ value, depth = 0 }: { value: unknown; depth?: number }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function Drawer({
+  initial,
+  staff,
+  manager,
+  members,
+  drawer,
+  discard,
+  close,
+  refresh,
+}: {
+  initial: Entry;
+  staff: boolean;
+  manager: boolean;
+  members: Member[];
+  drawer: React.RefObject<HTMLDialogElement | null>;
+  discard: () => boolean;
+  close: () => void;
+  refresh: () => void;
+}) {
+  const [selected, setSelected] = useState(initial),
+    [notes, update] = useState<Note[]>([]),
+    [tick, reload] = useState(0),
+    [err, error] = useState("");
+  useEffect(() => {
+    let current = true;
+    if (selected && staff && !selected.deleted)
+      api<{ items: Note[] }>("/submissions/" + selected.id + "/notes")
+        .then((r) => {
+          if (current) update(r.items);
+        })
+        .catch((e) => {
+          if (current) error(message(e));
+        });
+    return () => {
+      current = false;
+    };
+  }, [selected.id, selected.deleted, staff, tick]);
+  async function change(
+    e: Entry,
+    data: Record<string, unknown> | "trash" | "restore",
+  ) {
+    if (
+      data === "trash" &&
+      !confirm("Move this response to trash for 30 days?")
+    )
+      return;
+    if (data === "trash" && !discard()) return;
+    const el = drawer.current;
+    error("");
+    try {
+      await api(
+        data === "restore"
+          ? "/trash/submission/" + e.id + "/restore"
+          : "/submissions/" + e.id,
+        data === "trash" ? "DELETE" : data === "restore" ? "POST" : "PATCH",
+        typeof data === "object" ? data : {},
+        e.rev,
+      );
+      refresh();
+      if (!el?.isConnected) return;
+      if (typeof data === "string") close();
+      else
+        setSelected({
+          ...e,
+          rev: e.rev + 1,
+          status: typeof data.status === "string" ? data.status : e.status,
+          unread: "unread" in data ? Number(data.unread) : e.unread,
+          assignee:
+            "assigneeId" in data
+              ? (data.assigneeId as string | null)
+              : e.assignee,
+          tags: Array.isArray(data.tags) ? data.tags : e.tags,
+        });
+    } catch (ex) {
+      error(message(ex));
+    }
+  }
+  return (
+    <dialog
+      ref={(el) => {
+        drawer.current = el;
+        if (el && !el.open) el.showModal();
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (discard()) close();
+      }}
+      className="drawer"
+    >
+      <div className="row">
+        <b className="grow">{selected.name}</b>
+        <button
+          className="icon"
+          aria-label="Close"
+          onClick={() => {
+            if (discard()) close();
+          }}
+        >
+          <X />
+        </button>
+      </div>
+      <small>{date(selected.created)}</small>
+      {Object.entries(selected.payload).map(([k, v]) => (
+        <div className="answer" key={k}>
+          <small>{k}</small>
+          <Answer value={v} />
+        </div>
+      ))}
+      {staff && !selected.deleted && (
+        <div className="stack">
+          <div className="row">
+            <select
+              value={selected.status}
+              aria-label="Status"
+              onChange={(e) => change(selected, { status: e.target.value })}
+            >
+              {statuses.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+            <button
+              onClick={() => change(selected, { unread: !selected.unread })}
+            >
+              {selected.unread ? "Mark read" : "Mark unread"}
+            </button>
+            <button
+              title="Move to trash"
+              aria-label="Move to trash"
+              onClick={() => change(selected, "trash")}
+            >
+              <Trash2 />
+            </button>
+          </div>
+          <select
+            aria-label="Assign to"
+            value={selected.assignee || ""}
+            onChange={(e) =>
+              change(selected, {
+                assigneeId: e.target.value === "none" ? null : e.target.value,
+              })
+            }
+          >
+            <option disabled value="">
+              Assign to…
+            </option>
+            <option value="none">Unassign</option>
+            {members
+              .filter((m) => m.role !== "viewer")
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+          <form
+            className="row"
+            onSubmit={(event) => {
+              event.preventDefault();
+              change(selected, {
+                tags: String(new FormData(event.currentTarget).get("tags"))
+                  .split(",")
+                  .map((t) => t.trim())
+                  .filter(Boolean),
+              });
+            }}
+          >
+            <label className="grow">
+              Tags, comma separated
+              <input name="tags" defaultValue={selected.tags.join(", ")} />
+            </label>
+            <button>Save tags</button>
+          </form>
+          <h3>Private notes</h3>
+          {notes.map((n) => (
+            <div key={n.id}>
+              <small>
+                {n.name} · {date(n.created)}
+              </small>
+              <p>{n.body}</p>
+            </div>
+          ))}
+          <form
+            className="stack"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              const value = form.elements.namedItem(
+                "text",
+              ) as HTMLTextAreaElement;
+              const draft = value.value;
+              error("");
+              try {
+                await api("/submissions/" + selected.id + "/notes", "POST", {
+                  body: new FormData(form).get("text"),
+                });
+                if (value.value === draft) form.reset();
+                reload((n) => n + 1);
+              } catch (ex) {
+                error(message(ex));
+              }
+            }}
+          >
+            <textarea
+              name="text"
+              required
+              aria-label="Private note"
+              placeholder="Add a note for your team"
+            />
+            <button>Add note</button>
+          </form>
+        </div>
+      )}
+      {manager && !!selected.deleted && (
+        <button onClick={() => change(selected, "restore")}>
+          <Undo2 /> Restore response
+        </button>
+      )}
+      {err && (
+        <div role="alert" className="error">
+          {err}{" "}
+          <button
+            onClick={() => {
+              if (discard()) {
+                close();
+                refresh();
+              }
+            }}
+          >
+            Close and refresh inbox
+          </button>
+        </div>
+      )}
+    </dialog>
   );
 }

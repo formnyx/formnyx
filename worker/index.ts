@@ -22,6 +22,11 @@ app.use("*", async (c, next) => {
     "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
   );
   await next();
+  // A raw ASSETS response can replace Hono's prepared headers. Keep the
+  // asset's own policy when present, including the embed route's allowlist.
+  if (!c.res.headers.has("Content-Security-Policy")) {
+    c.header("Content-Security-Policy", "frame-ancestors 'none'");
+  }
 });
 app.onError((err, c) => {
   const e =
@@ -29,20 +34,43 @@ app.onError((err, c) => {
       ? err
       : err instanceof ZodError
         ? new Problem(422, "VALIDATION_FAILED", err.issues[0]?.message)
-        : new Problem(
-            503,
-            "TEMPORARILY_UNAVAILABLE",
-            "Could not complete the request. Try again.",
-          );
+        : err instanceof Error &&
+            /D1_ERROR:.*no such (table|column):/i.test(err.message)
+          ? new Problem(
+              503,
+              "SCHEMA_UNAVAILABLE",
+              "Storage is unavailable. Ask the operator to check database migrations.",
+            )
+          : new Problem(
+              503,
+              "TEMPORARILY_UNAVAILABLE",
+              "Could not complete the request. Try again.",
+            );
   if (e.status === 503) c.header("Retry-After", "30");
   if (e.status === 429) c.header("Retry-After", "60");
-  if (e.status === 503)
-    console.error(JSON.stringify({ error: err.name, code: e.code }));
+  const requestId = uuid();
+  c.header("X-Request-Id", requestId);
+  if (e.status >= 500) {
+    const operation = c.req.path.startsWith("/f/")
+      ? "submission"
+      : c.req.path.startsWith("/api/")
+        ? "api"
+        : "page";
+    console.error(
+      JSON.stringify({
+        requestId,
+        operation,
+        status: e.status,
+        category: err instanceof Problem ? "application" : "runtime",
+        code: e.code,
+      }),
+    );
+  }
   const error = {
     code: e.code,
     message: e.message,
     fields: e.fields,
-    requestId: uuid(),
+    requestId,
   };
   if (
     c.req.header("accept")?.includes("text/html") &&
@@ -54,7 +82,7 @@ app.onError((err, c) => {
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;");
     return c.html(
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Formnyx</title><style>body{font:1rem/1.6 system-ui;color:#162845;margin:10vh auto;padding:1.25rem;max-width:32rem;overflow-wrap:anywhere}</style><main><h1>${c.req.method === "POST" ? "Unable to submit" : "Page unavailable"}</h1><p>${message}</p></main></html>`,
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Formnyx</title><style>body{font:1rem/1.6 system-ui;color:#162845;margin:10vh auto;padding:1.25rem;max-width:32rem;overflow-wrap:anywhere}</style><main><h1>${c.req.method === "POST" ? "Unable to submit" : "Page unavailable"}</h1><p>${message}</p><small>Reference ${requestId}</small></main></html>`,
       e.status as 400,
     );
   }
