@@ -2,7 +2,7 @@
 
 ## 31 December 2026 · Local candidate follow-up
 
-Exported the staged tree to a new folder with git checkout-index. npm ci, npm run setup and all 13 local migrations succeeded. The build and Worker dry run produced 429.62 KiB compressed. Public site checks passed at five widths. Separate final runs passed 53 Node tests and 14 Python tests with age 1.4.0. All provider and identity fixtures are synthetic.
+Exported the staged tree to a new folder with git checkout-index. npm ci, npm run setup and all 13 local migrations succeeded. The build and Worker dry run produced 429.62 KiB compressed. Public site checks passed at five widths. npm run verify exited 0 with both Chrome setup modes, including project permissions, iframe integration, account recovery and host rollback. The clean run included 53 Node and 13 Python tests. After adding further test assertions and a populated export test, separate final runs passed 53 Node tests and 14 Python tests with age 1.4.0. All provider and identity fixtures are synthetic.
 
 - tests/migration.test.mjs exercises transaction rollback, a later write, retry and post-upgrade intake. tests/test_recovery.py creates a populated schema 12 database, encrypts the portable projection through the fixture transport, verifies recovery and compares the same projection after migration. History stays inert during offline restoration.
 - tests/test_attachments.py exercises offline age encryption, readback, wrong installation, corrupt source and refusal to overwrite an existing restore. The offline tool requires an independent full database snapshot and private object copies.
