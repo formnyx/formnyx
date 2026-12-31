@@ -509,6 +509,7 @@ function App() {
     (async () => {
       const status = await api<{
         claimed: boolean;
+        accessSetup?: "member" | "owner";
         staging: boolean;
         ownerCode?: boolean;
         passwordSetup?: boolean;
@@ -517,6 +518,7 @@ function App() {
         studio?: string;
       }>("/setup/status");
       if (status.staging) document.body.classList.add("sandbox");
+      if (status.accessSetup) return set("access-" + status.accessSetup);
       if (!status.claimed) {
         if (status.invalidPasswordConfig)
           throw new Error(
@@ -569,6 +571,35 @@ function App() {
           <button onClick={() => location.reload()}>Try again</button>
         )}
       </div>
+    );
+  if (mode === "access-owner" || mode === "access-member")
+    return (
+      <main className="empty">
+        <Brand />
+        <h1>
+          {mode === "access-owner"
+            ? "Create your workspace"
+            : "Connect your account"}
+        </h1>
+        <p>
+          Cloudflare verified your identity. Continue on {location.host} without
+          creating another password.
+        </p>
+        <button
+          className="primary"
+          onClick={async (e) => {
+            e.currentTarget.disabled = true;
+            try {
+              await api("/access/register", "POST", {});
+              location.reload();
+            } catch (error) {
+              fail(message(error));
+            }
+          }}
+        >
+          Continue with Cloudflare
+        </button>
+      </main>
     );
   if (me) {
     const p = me.projects.find((p) => p.id === project) || me.projects[0];

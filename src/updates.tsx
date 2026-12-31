@@ -36,6 +36,13 @@ export function Updates() {
       try {
         const { version } = await api<{ version: string }>("/settings/version");
         if (active && version === pending) {
+          const health = await fetch("/healthz", { cache: "no-store" });
+          if (
+            !health.ok ||
+            ((await health.json()) as { ready?: boolean }).ready !== true ||
+            !active
+          )
+            throw Error("Readiness pending");
           finish(true);
           track("");
           return;
@@ -75,6 +82,29 @@ export function Updates() {
   return (
     <div className="stack">
       <section className="panel stack">
+        <details>
+          <summary>Update and rollback checklist</summary>
+          <ol>
+            <li>
+              Verify a recent encrypted backup and record the D1 bookmark.
+            </li>
+            <li>
+              Record your current Worker version and review migration
+              compatibility.
+            </li>
+            <li>
+              Watch GitHub Actions and Cloudflare Deployments separately. A
+              queued request can still fail.
+            </li>
+            <li>
+              After deployment check sign-in, a hosted form and a test response.
+              Roll back code only if the database remains compatible.
+            </li>
+          </ol>
+          <a href="/healthz" target="_blank" rel="noreferrer">
+            Check installation readiness ↗
+          </a>
+        </details>
         <small>Installed version · v{data?.current ?? installed}</small>
         <h2 role="status">
           {done

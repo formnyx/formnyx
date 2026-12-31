@@ -6,6 +6,8 @@
 
 Already installed? [Update your existing Worker](docs/updates.md) from the owner dashboard after one-time setup.
 
+[Optional Cloudflare features and upgrade precautions](docs/cloudflare-options.md) cover passwordless Access, delivery tracking, Turnstile, attachments and inbox tools. These pilots require separate configuration.
+
 ### Deploy your first form
 
 1. Choose **Create private Git repository** in Cloudflare to keep your copy private.

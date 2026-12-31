@@ -1,3 +1,6 @@
+import { files, acceptsFiles, inspectFile, objectKey } from "./files";
+import { recordView, viewsEnabled } from "./usage";
+import { policy, challenge } from "./challenge";
 import { evaluate } from "../shared/rules";
 import { Hono } from "hono";
 import { normalize, type Config, type Field } from "../shared/form";
@@ -88,20 +91,40 @@ for (const path of ["s", "embed"]) {
       throw new Problem(404, "FORM_UNAVAILABLE");
     if (config.discoverable === false)
       c.header("X-Robots-Tag", "noindex, nofollow");
-    if (embed)
+    const protection = policy(c.env, form.public, new URL(c.req.url).hostname);
+    if (protection?.invalid)
+      throw new Problem(
+        503,
+        "CHALLENGE_UNAVAILABLE",
+        "Verification is unavailable. Contact the form owner.",
+      );
+    const upload = !!protection && acceptsFiles(c.env, form.public);
+    if (viewsEnabled(c.env))
+      c.executionCtx.waitUntil(
+        recordView(c.env, form.id).catch(() =>
+          console.warn("VIEW_COUNTER_UNAVAILABLE"),
+        ),
+      );
+    if (embed || protection) {
+      const cf = protection ? " https://challenges.cloudflare.com" : "";
       c.header(
         "Content-Security-Policy",
-        "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors " +
-          (config.frameParents?.join(" ") || "https:"),
+        "default-src 'none'; script-src 'self'" +
+          cf +
+          "; frame-src " +
+          (cf || "'none'") +
+          "; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors " +
+          (embed ? config.frameParents?.join(" ") || "https:" : "'none'"),
       );
+    }
     return c.html(
       page(
         config.name,
-        `<p>${c.env.STAGING === "true" ? "Test installation · Synthetic data only" : ""}</p><p>${esc(config.description)}</p><form method="post" action="/f/${form.public}">
+        `<p>${c.env.STAGING === "true" ? "Test installation · Synthetic data only" : ""}</p><p>${esc(config.description)}</p><form method="post" ${upload ? 'enctype="multipart/form-data"' : ""} action="/f/${form.public}">
   <input type="hidden" name="_form_version" value="${form.version}"><input type="hidden" name="_form_nonce" value="${uuid()}">
   ${embed ? '<input type="hidden" name="_form_embed" value="1">' : ""}
   <input hidden name="_form_hp" autocomplete="off" tabindex="-1">
-  ${config.fields.map(control).join("")}<button>${esc(config.submit)}</button></form><button id="stop" type="button" hidden>Stop retrying</button><p role="status" id="result" tabindex="-1" data-success="${esc(config.success)}"></p><script src="/submit.js" defer></script><p><small>Powered by Formnyx</small></p>`,
+  ${config.fields.map(control).join("")}${upload ? '<label>Optional attachment (PNG, JPEG or PDF, up to 1 MiB)<input type="file" name="_form_file" accept="image/png,image/jpeg,application/pdf"></label>' : ""}${protection ? `<div class="cf-turnstile" data-sitekey="${esc(protection.site)}" data-action="${esc(protection.action)}"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>` : ""}<button>${esc(config.submit)}</button></form><button id="stop" type="button" hidden>Stop retrying</button><p role="status" id="result" tabindex="-1" data-success="${esc(config.success)}"></p><script src="/submit.js" defer></script><p><small>Powered by Formnyx</small></p>`,
         config.theme,
       ),
     );
@@ -132,14 +155,21 @@ publicApp.options("/f/:id", async (c) => {
   );
   return c.body(null, 204);
 });
-async function decode(c: C) {
+async function decode(c: C, upload: boolean) {
   const type = c.req.header("content-type") || "";
-  const bytes = await read(c.req.raw);
+  const bytes = await read(
+    c.req.raw,
+    upload && type.startsWith("multipart/form-data") ? 1114112 : 65536,
+  );
   if (type.split(";")[0] === "application/json") {
     const data = parse(bytes);
     if (!data || typeof data !== "object" || Array.isArray(data))
       throw new Problem(422, "VALIDATION_FAILED");
-    return { data: data as Record<string, unknown>, html: false };
+    return {
+      data: data as Record<string, unknown>,
+      html: false,
+      file: undefined,
+    };
   }
   if (
     !["application/x-www-form-urlencoded", "multipart/form-data"].includes(
@@ -148,7 +178,7 @@ async function decode(c: C) {
   )
     throw new Problem(415, "UNSUPPORTED_MEDIA_TYPE");
   const data: Record<string, unknown> = Object.create(null);
-  let pairs: FormData;
+  let pairs: FormData, file: File | undefined;
   try {
     if (type.startsWith("application/x-www-form-urlencoded"))
       decodeURIComponent(
@@ -161,17 +191,30 @@ async function decode(c: C) {
     throw new Problem(400, "MALFORMED_REQUEST");
   }
   for (const [k, v] of pairs) {
+    if (typeof v !== "string" && upload && k === "_form_file" && !file) {
+      if (v.name || v.size) file = v;
+      continue;
+    }
     if (typeof v !== "string") throw new Problem(422, "FILES_DISABLED");
     const old = data[k];
     if (Array.isArray(old)) old.push(v);
     else data[k] = old === undefined ? v : [old, v];
   }
-  return { data, html: true };
+  if (upload && new TextEncoder().encode(JSON.stringify(data)).length > 65536)
+    throw new Problem(413, "PAYLOAD_TOO_LARGE");
+  return { data, html: true, file };
 }
 publicApp.post("/f/:id", async (c) => {
   const { form, config } = await lookup(c);
   cors(c, config);
-  const { data, html } = await decode(c);
+  const { data, html, file } = await decode(
+    c,
+    acceptsFiles(c.env, form.public) &&
+      !!policy(c.env, form.public, new URL(c.req.url).hostname),
+  );
+  const attachment = file ? await inspectFile(file) : null;
+  const fingerprint = (payload: string) =>
+    hash(attachment ? payload + "\n" + attachment.sha : payload);
   const meta: Record<string, string> = {};
   for (const k of Object.keys(data)) {
     if (!k.startsWith("_form_") && k !== "cf-turnstile-response") continue;
@@ -189,7 +232,8 @@ publicApp.post("/f/:id", async (c) => {
     meta[k] = data[k] as string;
     delete data[k];
   }
-  if (meta["cf-turnstile-response"])
+  const protection = policy(c.env, form.public, new URL(c.req.url).hostname);
+  if (!protection && meta["cf-turnstile-response"])
     throw new Problem(
       422,
       "UNVERIFIED_CHALLENGE",
@@ -248,7 +292,7 @@ publicApp.post("/f/:id", async (c) => {
     }>();
     if (!existing) return;
     const match = normalize(JSON.parse(existing.config), data, html);
-    if (!match.payload || (await hash(match.payload)) !== existing.hash)
+    if (!match.payload || (await fingerprint(match.payload)) !== existing.hash)
       throw new Problem(409, "IDEMPOTENCY_CONFLICT");
     if (existing.removed) throw new Problem(410, "SUBMISSION_REMOVED");
     return success(existing.submission, true);
@@ -268,6 +312,21 @@ publicApp.post("/f/:id", async (c) => {
     );
   const id = uuid(),
     now = Date.now();
+  if (protection) {
+    const result = await challenge(protection, meta["cf-turnstile-response"]);
+    if (result === "unavailable")
+      throw new Problem(
+        503,
+        "CHALLENGE_UNAVAILABLE",
+        "Verification is unavailable. Keep your answers and try again later.",
+      );
+    if (result !== "ok")
+      throw new Problem(
+        422,
+        "CHALLENGE_REQUIRED",
+        "Complete the verification again, then submit.",
+      );
+  }
   const plan = evaluate(config.rules, JSON.parse(payload));
   const statements = [];
   if (digest)
@@ -306,12 +365,59 @@ publicApp.post("/f/:id", async (c) => {
         "INSERT INTO dedupe(form,digest,hash,submission,version,expires) SELECT ?,?,?,?,?,? WHERE changes()=1",
         form.id,
         digest,
-        await hash(payload),
+        await fingerprint(payload),
         id,
         form.version,
         now + 604800000,
       ),
     );
+  if (attachment) {
+    if (plan.status === "spam") throw new Problem(403, "SPAM_CHECK_FAILED");
+    const day = Math.floor(now / 86400000);
+    // Reserve before storage. Failed uploads still use budget and expire from the cleanup queue.
+    const budget = await sql(
+      c,
+      `INSERT INTO file_budget(id,day,bytes) SELECT 1,?,? WHERE ${ready} ON CONFLICT(id) DO UPDATE SET day=excluded.day,bytes=CASE WHEN day<excluded.day THEN excluded.bytes ELSE bytes+excluded.bytes END WHERE day<excluded.day OR bytes+excluded.bytes<=67108864 RETURNING bytes`,
+      day,
+      attachment.bytes.byteLength,
+    ).first();
+    if (!budget)
+      throw new Problem(
+        429,
+        "UPLOAD_BUDGET",
+        "Daily attachment storage limit reached. Try without the file.",
+      );
+    await sql(
+      c,
+      "INSERT INTO file_cleanup VALUES(?,?)",
+      id,
+      now + 3600000,
+    ).run();
+    const saved = await files(c.env)!.put(
+      objectKey(form.instance, id),
+      attachment.bytes,
+      {
+        customMetadata: { sha: attachment.sha },
+        httpMetadata: { contentType: "application/octet-stream" },
+      },
+    );
+    if (!saved) throw new Problem(503, "UPLOAD_FAILED");
+    statements.push(
+      sql(
+        c,
+        "INSERT INTO attachments(submission,kind,sha) SELECT id,?,? FROM submissions WHERE id=?",
+        attachment.kind,
+        attachment.sha,
+        id,
+      ),
+      sql(
+        c,
+        "DELETE FROM file_cleanup WHERE submission=? AND EXISTS(SELECT 1 FROM attachments WHERE submission=?)",
+        id,
+        id,
+      ),
+    );
+  }
   try {
     const results = await c.env.DB.batch(statements);
     if (!results[digest ? 1 : 0].meta.changes) {

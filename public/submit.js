@@ -49,8 +49,21 @@
       );
       return;
     }
-    const params = new URLSearchParams(new FormData(form));
-    if (previous && params.toString() !== previous) {
+    const fields = new FormData(form);
+    const params = new URLSearchParams(fields);
+    const upload = fields.get("_form_file");
+    params.delete("_form_file");
+    const fingerprint = () => {
+      const copy = new URLSearchParams(params);
+      copy.delete("cf-turnstile-response");
+      return (
+        copy.toString() +
+        (upload?.name
+          ? JSON.stringify([upload.name, upload.size, upload.lastModified])
+          : "")
+      );
+    };
+    if (previous && fingerprint() !== previous) {
       if (
         !confirm(
           "Your earlier response may already be saved. Send your edits as a new response?",
@@ -59,8 +72,9 @@
         return;
       nonce.value = crypto.randomUUID();
       params.set("_form_nonce", nonce.value);
+      fields.set("_form_nonce", nonce.value);
     }
-    previous = params.toString();
+    previous = fingerprint();
     pending = new AbortController();
     const signal = pending.signal;
     submit.disabled = true;
@@ -86,7 +100,7 @@
         try {
           res = await fetch(endpoint, {
             method: "POST",
-            body: params,
+            body: upload?.name ? fields : params,
             credentials: "omit",
             redirect: "error",
             headers: { Accept: "application/json" },
@@ -182,6 +196,8 @@
       submit.disabled = false;
       submit.textContent = previous ? "Retry" : originalLabel;
       inputs.forEach((el) => (el.disabled = false));
+      if (!saved && document.querySelector("main form .cf-turnstile"))
+        window.turnstile?.reset();
       firstInvalid?.focus();
     }
   });

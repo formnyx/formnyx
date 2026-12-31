@@ -1,3 +1,4 @@
+import { assistEnabled } from "./assist";
 import { responseCsv } from "../shared/export";
 import { tags } from "../shared/rules";
 import { z } from "zod";
@@ -445,7 +446,7 @@ async function inbox(c: C, download = false) {
   }
   const entries = sql(
     c,
-    `SELECT s.id,s.form,f.name,s.created,s.payload,s.status,s.unread,s.rev,s.version,s.deleted,s.test,
+    `SELECT s.id,s.form,f.name,s.created,EXISTS(SELECT 1 FROM attachments a WHERE a.submission=s.id) AS attachment,s.payload,s.status,s.unread,s.rev,s.version,s.deleted,s.test,
  CASE WHEN ${allowed("s.project", staff)} THEN s.tags ELSE '[]' END tags,
  CASE WHEN ${allowed("s.project", staff)} THEN s.assignee END assignee
  FROM submissions s JOIN forms f ON s.form=f.id WHERE ${clauses.join(" AND ")} ORDER BY s.created DESC,s.id DESC LIMIT 11`,
@@ -480,7 +481,12 @@ async function inbox(c: C, download = false) {
   if (!download) {
     if (!member)
       return c.json({ items: [], nextCursor: null, accessLost: true });
-    return c.json({ items: rows, nextCursor, role: member.role });
+    return c.json({
+      items: rows,
+      nextCursor,
+      role: member.role,
+      assist: member.role !== "viewer" && assistEnabled(c.env),
+    });
   }
   if (!member) throw new Problem(404, "NOT_FOUND");
   if (member.role !== "owner" && member.role !== "manager")
@@ -707,7 +713,7 @@ api.get("/settings/health", async (c) => {
   return c.json(
     await sql(
       c,
-      "SELECT last_cron,probe_received,(SELECT min(due) FROM deliveries WHERE state='pending') AS oldest_due,(SELECT min(purge_after) FROM submissions WHERE purge_after<=unixepoch()*1000) AS oldest_purge,(SELECT count(*) FROM events WHERE state='pending') AS pending,(SELECT count(*) FROM deliveries WHERE state='unknown') AS ambiguous,(SELECT count(*) FROM deliveries WHERE state='failed') AS failed,(SELECT count(*) FROM submissions WHERE purge_after>unixepoch()*1000) AS trash,(SELECT count(*) FROM submissions WHERE purge_after<=unixepoch()*1000) AS expired,(SELECT created FROM audit WHERE action='kit_end' ORDER BY id DESC LIMIT 1) AS last_kit FROM installation",
+      "SELECT last_cron,probe_received,(SELECT min(due) FROM deliveries WHERE state='pending') AS oldest_due,(SELECT min(purge_after) FROM submissions WHERE purge_after<=unixepoch()*1000) AS oldest_purge,(SELECT count(*) FROM events WHERE state='pending') AS pending,(SELECT count(*) FROM deliveries WHERE state='unknown') AS ambiguous,(SELECT count(*) FROM deliveries WHERE state='failed' OR mail_status IN ('failed','bounced','rejected')) AS failed,(SELECT count(*) FROM submissions WHERE purge_after>unixepoch()*1000) AS trash,(SELECT count(*) FROM submissions WHERE purge_after<=unixepoch()*1000) AS expired,(SELECT created FROM audit WHERE action='kit_end' ORDER BY id DESC LIMIT 1) AS last_kit FROM installation",
     ).first(),
   );
 });

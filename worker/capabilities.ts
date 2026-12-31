@@ -1,3 +1,6 @@
+import { optedIn } from "./digest";
+import { assistEnabled } from "./assist";
+import { files } from "./files";
 import { decodeEmail, nativeAllowed } from "./email";
 import { unseal } from "./provider";
 import { api } from "./identity";
@@ -11,8 +14,9 @@ api.get("/projects/:p/capabilities", async (c) => {
     `SELECT i.last_cron,i.probe_received,t.id,t.project,t.secret,t.state,t.tested,
 EXISTS(SELECT 1 FROM forms WHERE project=p.id) AS createdForm,
 EXISTS(SELECT 1 FROM forms WHERE project=p.id AND status='active' AND version IS NOT NULL) AS published,
-EXISTS(SELECT 1 FROM submissions WHERE project=p.id AND test=0 AND deleted IS NULL AND status!='spam') AS received,
-(SELECT state FROM deliveries WHERE destination=t.id AND state IN ('accepted','unknown','failed') ORDER BY updated DESC,id DESC LIMIT 1) AS outcome,
+(SELECT max(created) FROM submissions WHERE project=p.id AND test=0 AND deleted IS NULL AND status!='spam') AS received,
+(SELECT min(due) FROM deliveries WHERE project=p.id AND state='pending') AS due,
+(SELECT coalesce(mail_status,state) FROM deliveries WHERE destination=t.id AND state IN ('accepted','unknown','failed') ORDER BY updated DESC,id DESC LIMIT 1) AS outcome,
 (SELECT max(updated) FROM deliveries WHERE destination=t.id AND state IN ('accepted','unknown','failed')) AS sent
 FROM projects p CROSS JOIN installation i LEFT JOIN destinations t ON t.project=p.id AND t.channel='email' AND t.state!='disabled'
 WHERE p.id=? AND ${allowed("p.id")}`,
@@ -24,7 +28,8 @@ WHERE p.id=? AND ${allowed("p.id")}`,
     secret: string;
     createdForm: number;
     published: number;
-    received: number;
+    received: number | null;
+    due: number | null;
     last_cron: number | null;
     probe_received: number | null;
     state: string | null;
@@ -61,7 +66,13 @@ WHERE p.id=? AND ${allowed("p.id")}`,
     detail: "Response list query succeeded",
   });
   const at = row.sent ?? row.tested;
-  const failure = row.outcome === "failed" || row.outcome === "unknown";
+  const failure = [
+    "failed",
+    "unknown",
+    "bounced",
+    "rejected",
+    "deferred",
+  ].includes(row.outcome ?? "");
   let unavailable = false;
   if (row.id) {
     try {
@@ -98,14 +109,22 @@ WHERE p.id=? AND ${allowed("p.id")}`,
     detail: unavailable
       ? "Restore the email binding or reconnect in Alerts"
       : state === "error"
-        ? row.outcome === "failed"
-          ? "Last delivery failed"
-          : "Delivery unconfirmed"
+        ? row.outcome === "bounced"
+          ? "Mail bounced. Check the recipient in Alerts"
+          : row.outcome === "rejected"
+            ? "Mail rejected. Check the sender in Alerts"
+            : row.outcome === "deferred"
+              ? "Mail delayed. Wait for the receiving server"
+              : row.outcome === "failed"
+                ? "Last delivery failed"
+                : "Delivery unconfirmed"
         : state === "degraded"
           ? "No recent delivery evidence"
           : state === "ready"
             ? row.sent
-              ? "Provider accepted last delivery"
+              ? row.outcome === "delivered"
+                ? "Recipient server accepted the message"
+                : "Provider accepted last delivery"
               : "Recipient verified"
             : row.state === "tested"
               ? "Enter the verification code"
@@ -117,17 +136,35 @@ WHERE p.id=? AND ${allowed("p.id")}`,
     id: "spam",
     at: null,
     state: "degraded",
-    detail: "Basic filters only",
+    detail: (c.env as { TURNSTILE_FORMS?: string }).TURNSTILE_FORMS
+      ? "Check Turnstile coverage for each form"
+      : "Basic filters only",
   });
   for (const id of ["backups", "files", "ai", "push"] as const)
     checks.push({
       id,
       at: null,
-      state: "unavailable",
-      detail: "Optional · unavailable in this build",
+      state:
+        (id === "ai" && assistEnabled(c.env)) ||
+        (id === "files" && files(c.env))
+          ? "verifying"
+          : "unavailable",
+      detail:
+        id === "ai" && assistEnabled(c.env)
+          ? "Enabled on request · provider untested"
+          : id === "files" && files(c.env)
+            ? "Bucket bound · verify upload policy"
+            : "Optional · not enabled",
     });
   c.header("Cache-Control", "no-store");
   return c.json({
+    weekly: optedIn(c.env, p),
+    activity: {
+      receipt: row.received,
+      due: row.due,
+      sent: row.sent,
+      outcome: row.outcome,
+    },
     progress: {
       created: !!row.createdForm,
       published: !!row.published,

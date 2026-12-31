@@ -667,6 +667,7 @@ try {
     assert.equal(r.status(), 200);
     const data = await r.json();
     assert.equal(data.checks.length, 9);
+    assert.ok(Object.hasOwn(data.activity, "due"));
     assert.ok(!JSON.stringify(data).includes("@"));
     return data.checks.find((c) => c.id === "email");
   };
@@ -1078,6 +1079,7 @@ try {
   await page.getByRole("button", { name: /Show setup checklist/ }).click();
   await expect(page.getByLabel("Setup progress")).toHaveAttribute("value", "4");
   await click("Re-check");
+  await page.getByRole("region", { name: "Project activity" }).waitFor();
   await capture("setup-center", true);
   await click("Analytics");
   await page.goBack();
@@ -1215,7 +1217,7 @@ try {
   ).json();
   assert.equal(metadata.exportId, permit.exportId);
   assert.equal(metadata.counts.user, 2);
-  assert.equal(metadata.schemaVersion, 12);
+  assert.equal(metadata.schemaVersion, 13);
   assert.equal(
     (await fetch(kitUrl + "page/email_confirmations", { headers: kitHeaders }))
       .status,

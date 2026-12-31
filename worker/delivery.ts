@@ -61,13 +61,13 @@ api.get(base, async (c) => {
     ),
     sql(
       c,
-      `SELECT d.id,t.channel,d.state,d.updated,d.attempts,t.state='active' AS active FROM deliveries d JOIN destinations t ON t.id=d.destination WHERE d.project=? AND ${allowed("d.project")} ${issues ? "AND d.state IN ('failed','unknown')" : ""} ${after ? "AND (d.updated,d.id)<(?,?)" : ""} ORDER BY d.updated DESC,d.id DESC LIMIT 26`,
+      `SELECT d.id,t.channel,d.state,d.submission,d.diagnostic,d.mail_status,d.mail_at,d.due,d.updated,d.attempts,t.state='active' AS active FROM deliveries d JOIN destinations t ON t.id=d.destination WHERE d.project=? AND ${allowed("d.project")} ${issues ? "AND (d.state IN ('failed','unknown') OR d.mail_status IN ('failed','bounced','rejected'))" : ""} ${after ? "AND (d.updated,d.id)<(?,?)" : ""} ORDER BY d.updated DESC,d.id DESC LIMIT 26`,
       ...scope(c),
       ...(after ?? []),
     ),
     sql(
       c,
-      `SELECT count(*) AS total FROM deliveries d WHERE d.project=? AND ${allowed("d.project")} AND d.state IN ('failed','unknown')`,
+      `SELECT count(*) AS total FROM deliveries d WHERE d.project=? AND ${allowed("d.project")} AND (d.state IN ('failed','unknown') OR d.mail_status IN ('failed','bounced','rejected'))`,
       ...scope(c),
     ),
   ]);
@@ -291,7 +291,7 @@ api.post(base + "/:id/:action", async (c) => {
   const q = replay
     ? sql(
         c,
-        `UPDATE deliveries SET state='pending',due=?,updated=?,attempts=0 WHERE id=? AND project=? AND ${review ? owner("deliveries.project") : allowed("deliveries.project")} AND ${review ? "state='unknown' AND updated=?" : "state='failed'"} AND EXISTS(SELECT 1 FROM destinations WHERE id=deliveries.destination AND state='active') AND EXISTS(SELECT 1 FROM submissions WHERE id=deliveries.submission AND deleted IS NULL AND status!='spam')`,
+        `UPDATE deliveries SET state='pending',due=?,updated=?,attempts=0,diagnostic=NULL,provider_key=NULL,mail_status=NULL,mail_at=NULL WHERE id=? AND project=? AND ${review ? owner("deliveries.project") : allowed("deliveries.project")} AND ${review ? "state='unknown' AND updated=?" : "state='failed'"} AND EXISTS(SELECT 1 FROM destinations WHERE id=deliveries.destination AND state='active') AND EXISTS(SELECT 1 FROM submissions WHERE id=deliveries.submission AND deleted IS NULL AND status!='spam')`,
         now,
         now,
         id,

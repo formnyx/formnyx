@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { deliver, wakeDeliveries } from "../worker/runner.ts";
+import { recordMail } from "../worker/mail-events.ts";
 import { seal } from "../worker/provider.ts";
 
 test("notification jobs are atomic, scoped, fenced and recoverable", async (t) => {
@@ -38,7 +39,7 @@ test("notification jobs are atomic, scoped, fenced and recoverable", async (t) =
             const stmt = db.prepare(q);
             return {
               first: async () => stmt.get(...args),
-              run: async () => stmt.run(...args),
+              run: async () => ({ meta: stmt.run(...args) }),
               all: () => ({ results: stmt.all(...args) }),
             };
           },
@@ -78,6 +79,37 @@ test("notification jobs are atomic, scoped, fenced and recoverable", async (t) =
   await Promise.all([deliver(env, id), deliver(env, id)]);
   assert.equal(calls, 1);
   assert.equal(job("live").state, "accepted");
+  const mail = {
+    ...env,
+    MAIL_EVENTS_ZONE: "zone",
+    MAIL_EVENTS_DOMAIN: "example.org",
+  };
+  const event = (status, messageId = "ok") => ({
+    type: "cf.email.sending.message." + status,
+    source: { type: "email.sending", zoneId: "zone", domain: "example.org" },
+    payload: {
+      eventId: "event-" + status,
+      messageId,
+      terminal: status !== "deferred",
+      delivery: { status },
+    },
+  });
+  assert.equal(await recordMail(mail, event("delivered", "early"), 1), "retry");
+  assert.equal(
+    await recordMail(mail, event("delivered", "early"), 3),
+    undefined,
+  );
+  await recordMail({ ...mail, MAIL_EVENTS_ZONE: "wrong" }, event("bounced"), 1);
+  assert.equal(job("live").mail_status, null);
+  await recordMail(mail, event("deferred"), 1);
+  assert.equal(job("live").mail_status, "deferred");
+  await recordMail(mail, event("delivered"), 1);
+  const delivered = job("live");
+  assert.equal(delivered.mail_status, "delivered");
+  for (const status of ["delivered", "deferred", "bounced"])
+    await recordMail(mail, event(status), 1);
+  assert.deepEqual(job("live"), delivered);
+  assert.equal(calls, 1);
   submit("trash");
   db.exec("UPDATE submissions SET deleted=1 WHERE id='trash'");
   await deliver(env, job("trash").id);
@@ -178,7 +210,28 @@ test("notification jobs are atomic, scoped, fenced and recoverable", async (t) =
     deliver(env, restartId),
   ]);
   assert.equal(accepted, 1);
+  const { weekly } = await import("../worker/digest.ts");
+  const monday = Date.UTC(2026, 11, 28);
+  let reports = 0;
+  env.EMAIL.send = async (mail) => {
+    assert.match(mail.subject, /Weekly/);
+    reports++;
+    return { messageId: "weekly" };
+  };
+  await weekly(env, monday);
+  assert.equal(reports, 0);
+  env.WEEKLY_PROJECTS = "p";
+  await Promise.all([weekly(env, monday), weekly(env, monday)]);
+  assert.equal(reports, 1);
+  assert.equal(
+    db.prepare("SELECT outcome FROM digests").get().outcome,
+    "accepted",
+  );
+  await weekly(env, monday + 86400000);
+  assert.equal(reports, 1);
   submit("disabled");
   db.exec("UPDATE destinations SET state='disabled' WHERE id='x'");
   assert.equal(job("disabled").state, "cancelled");
+  await weekly(env, monday + 7 * 86400000);
+  assert.equal(reports, 1);
 });

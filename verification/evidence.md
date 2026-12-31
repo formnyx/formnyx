@@ -1,5 +1,30 @@
 # Verification record
 
+## 31 December 2026 · Local candidate follow-up
+
+Exported the staged tree to a new folder with git checkout-index. npm ci, npm run setup and all 13 local migrations succeeded. The build and Worker dry run produced 429.62 KiB compressed. Public site checks passed at five widths. Separate final runs passed 53 Node tests and 14 Python tests with age 1.4.0. All provider and identity fixtures are synthetic.
+
+- tests/migration.test.mjs exercises transaction rollback, a later write, retry and post-upgrade intake. tests/test_recovery.py creates a populated schema 12 database, encrypts the portable projection through the fixture transport, verifies recovery and compares the same projection after migration. History stays inert during offline restoration.
+- tests/test_attachments.py exercises offline age encryption, readback, wrong installation, corrupt source and refusal to overwrite an existing restore. The offline tool requires an independent full database snapshot and private object copies.
+- tests/optional.test.mjs covers replacement Access identity, denial of the original identity, quarantine, bad scanner verdicts, loss of access mid-scan, purge cleanup, AI consent, budget exhaustion, five suggestion actions and empty provider output. tests/delivery.test.mjs checks duplicate digest runs and destination revocation.
+
+Hosted validation remains open. No external scanner, Cloudflare identity session, live message, production database or remote bucket was used. See [launch checks](../todo.md).
+
+## 31 December 2026 · Cloudflare work on e5b6621
+
+Local working tree. npm run verify exited 0 with Chrome and age. 52 Node tests, 12 Python tests, static site and both browser configurations passed. Coverage includes original setup and password setup, origin rollback, role changes, cross-origin receipt, iframe and update flows. Worker dry run reported 429.40 KiB gzip. Optional provider behavior used fixtures or isolated bindings. No hosted check, production change or delivery claim.
+
+Run python tools/capacity.py from the repository root. It applies the migrations in memory and creates 100 receipts per day for 180 days with a 1 KiB message. The real trigger creates delivery rows. Each simulated send succeeds on the first attempt. For the last day direct wakes and cron are assumed unavailable for 24 hours. Each recovery tick processes 50 due rows with no new arrivals.
+
+| Active channels | SQLite growth in bytes | Local row changes | Estimated queue operations | Recovery ticks |
+|---|---:|---:|---:|---:|
+| None | 34,467,840 | 18,000 | 0 | 0 |
+| Email | 42,917,888 | 72,000 | 54,000 | 2 |
+| Email and Slack | 50,991,104 | 126,000 | 108,000 | 4 |
+
+One run. Random delivery IDs affect page allocation. The estimate assumes one small message, one read and one delete per job. It excludes duplicate wakes, retries, dashboard queries, provider events and ancillary writes. SQLite changes exclude index billing. Measure real D1 reads, writes, queue usage and cron timing before sizing an installation. See [operator instructions](../docs/cloudflare-options.md).
+
+
 ## 30 December 2026 · Local launch checks
 
 Tested a clean checkout of the staged application using Node 24, Chrome, local Worker bindings, SQLite and age v1.4.0. Run `npm ci`, `npm run setup` and `npm run verify` with BROWSER_CHANNEL set to chrome and age plus age-keygen on PATH. All fixtures use synthetic data.

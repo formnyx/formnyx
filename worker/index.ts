@@ -1,6 +1,11 @@
+import { recordMail, type MailSettings } from "./mail-events";
 import { kit, finishKit } from "./kit";
 import { deliver, wakeDeliveries } from "./delivery";
 import { machine } from "./vault";
+import { receive, type RouteSettings } from "./incoming";
+import "./assist";
+import { cleanFiles } from "./files";
+import { weekly } from "./digest";
 import { Hono } from "hono";
 import { ZodError } from "zod";
 import { api } from "./admin";
@@ -132,8 +137,40 @@ async function processEvent(env: Env, id: string) {
 }
 export default {
   fetch: app.fetch,
+  async email(message, env, ctx) {
+    const routes = (env as Env & RouteSettings).INBOUND_ROUTES;
+    await receive(message, routes, async (form, key, data) => {
+      const installed = await env.DB.prepare(
+        "SELECT origin FROM installation WHERE id=1 AND owner IS NOT NULL AND maintenance=0",
+      ).first<{ origin: string }>();
+      if (!installed?.origin) throw Error("Intake unavailable");
+      const origin = installed.origin;
+      return app.fetch(
+        new Request(origin + "/f/" + form, {
+          method: "POST",
+          headers: {
+            Origin: origin,
+            "Content-Type": "application/json",
+            "Idempotency-Key": key,
+          },
+          body: JSON.stringify(data),
+        }),
+        env,
+        ctx,
+      );
+    });
+  },
   async queue(batch, env) {
     for (const message of batch.messages) {
+      if (
+        batch.queue &&
+        batch.queue === (env as MailSettings).MAIL_EVENTS_QUEUE
+      ) {
+        if ((await recordMail(env, message.body, message.attempts)) === "retry")
+          message.retry({ delaySeconds: 30 });
+        else message.ack();
+        continue;
+      }
       const data = message.body as {
         v: number;
         eventId: string;
@@ -163,6 +200,10 @@ export default {
     )
       return;
     await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM daily_views WHERE rowid IN (SELECT rowid FROM daily_views WHERE day<? LIMIT 100) AND " +
+          ready,
+      ).bind(Math.floor(now / 86400000) - 29),
       env.DB.prepare("DELETE FROM formnyx_setup WHERE expires_at<=?").bind(now),
       env.DB.prepare(
         `DELETE FROM dedupe WHERE rowid IN (SELECT rowid FROM dedupe WHERE expires<=? ORDER BY expires LIMIT 250) AND ${ready}`,
@@ -196,6 +237,8 @@ export default {
         due.results.map((e) => ({ body: { v: 1, eventId: e.id } })),
       );
     await wakeDeliveries(env, now);
+    await cleanFiles(env, now).catch(() => console.warn("FILE_CLEANUP_FAILED"));
+    await weekly(env, now).catch(() => console.warn("DIGEST_UNAVAILABLE"));
     const probe = await env.DB.prepare(
       "UPDATE installation SET probe_sent=? WHERE (probe_sent IS NULL OR probe_sent<?) AND maintenance=0",
     )

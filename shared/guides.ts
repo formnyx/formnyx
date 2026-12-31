@@ -17,7 +17,7 @@ export const guides = {
   ],
   spam: [
     "Spam protection",
-    "Built-in filters remain active. Review spam in Inbox before discarding responses. Advanced challenges are unavailable.",
+    "Built-in filters remain active. Review spam in Inbox before discarding responses. Turnstile is optional and configured by the Worker operator for individual forms.",
   ],
   backups: [
     "Automatic backups",
@@ -25,11 +25,11 @@ export const guides = {
   ],
   files: [
     "File uploads",
-    "This build accepts text fields. Ask for a link instead of a file.",
+    "Uploads require a private R2 bucket, a form allowlist and Turnstile. Files have a separate retention policy.",
   ],
   ai: [
     "AI Studio",
-    "Choose a template or build a form manually. This build does not send responses to AI services.",
+    "With Workers AI enabled, staff can review and send an excerpt from Inbox. Suggestions need human review.",
   ],
   push: [
     "Browser push",

@@ -7,6 +7,7 @@ export type Project = {
   role: string;
 };
 export type Me = {
+  access?: boolean;
   user: string;
   name: string;
   email: string;
@@ -25,6 +26,7 @@ export type FormRow = {
 };
 export type FormDetail = FormRow & { draft: Config; live: Config | null };
 export type Entry = {
+  attachment?: number;
   id: string;
   form: string;
   name: string;
@@ -103,8 +105,8 @@ export const date = (n: number) =>
     minute: "2-digit",
   });
 export async function logout() {
-  await api("/auth/logout", "POST", {});
-  location.replace("/login");
+  const info = await api<{ access?: boolean }>("/auth/logout", "POST", {});
+  location.replace(info?.access ? "/cdn-cgi/access/logout" : "/login");
 }
 
 export async function projectRows<T>(path: string) {

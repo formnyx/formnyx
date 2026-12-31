@@ -18,7 +18,7 @@ class Fixture(Source):
         self.closed = False
         self.started = False
         self.pages = 10
-        self.schema_version = 12
+        self.schema_version = 13
         self.grant = dict(exportId=str(uuid4()), installationId=uuid4().hex, token="local")
         self.rows = {table: [] for table in FIELDS}
         org, project, form, version, response = [str(uuid4()) for _ in range(5)]
@@ -64,12 +64,12 @@ class Recovery(unittest.TestCase):
             "installation", "kit_freeze", "formnyx_setup",  # new installation
             "session", "account", "verification", "invites", "recovery", "email_confirmations",
             "vault_devices", "vault_changes", "vault_state",  # pair again, rebuild mirror
-            "dedupe", "events",  # never resume stale side effects
+            "dedupe", "events", "ai_budget", "attachments", "daily_views", "digests", "file_budget", "file_cleanup",  # never resume stale side effects
         }
         omitted = {
             "user": {"image", "updatedAt", "createdAt", "emailVerified"},
             "destinations": {"secret"},
-            "deliveries": {"lease", "due", "fence"},
+            "deliveries": {"lease", "due", "fence", "diagnostic", "provider_key", "mail_status", "mail_at"},
         }
         root = Path(__file__).resolve().parents[1]
         with contextlib.closing(sqlite3.connect(":memory:")) as db:
@@ -85,7 +85,7 @@ class Recovery(unittest.TestCase):
     def test_previous_archive_still_restores(self):
         key = self.folder / "old-key"
         subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
-        for version in range(8, 13):
+        for version in range(8, 14):
             with self.subTest(version=version):
                 self.source = Fixture()
                 self.source.schema_version = version
@@ -104,8 +104,45 @@ class Recovery(unittest.TestCase):
                         self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,))
                     self.assertEqual(db.execute("PRAGMA integrity_check").fetchone(), ("ok",))
 
+    @unittest.skipUnless(shutil.which("age") and shutil.which("age-keygen"), "Requires age")
+    def test_populated_v12_export_before_upgrade(self):
+        migrations = sorted((Path(__file__).resolve().parents[1] / "migrations").glob("*.sql"))
+        key, archive, target = [self.folder / name for name in ("owner.key", "before.age", "restore.sqlite")]
+        subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
+        org, project, form, version, destination, receipt = [str(uuid4()) for _ in range(6)]
+        with contextlib.closing(sqlite3.connect(":memory:")) as db:
+            db.row_factory = sqlite3.Row
+            for migration in migrations[:12]:
+                db.executescript(migration.read_text(encoding="utf8"))
+            db.execute("INSERT INTO orgs VALUES(?,'Org')", (org,))
+            db.execute("INSERT INTO projects VALUES(?,?,'Project')", (project, org))
+            db.execute("INSERT INTO user VALUES ('owner','Test','owner@example.org',1,NULL,0,0)")
+            db.execute("INSERT INTO members VALUES (?,'owner','owner')", (project,))
+            db.execute("INSERT INTO forms(id,project,public,name,draft,created) VALUES (?,?,'same-link','Contact','{}',0)", (form, project))
+            db.execute("INSERT INTO versions VALUES (?,?,'{}',0)", (version, form))
+            db.execute("UPDATE forms SET status='active',version=?", (version,))
+            db.execute("INSERT INTO destinations VALUES (?,?,'email','fixture','active',0,0)", (destination, project))
+            db.execute("INSERT INTO submissions(id,project,form,version,test,payload,created) VALUES (?,?,?,?,0,'{}',1)",
+                       (receipt, project, form, version))
+            def capture():
+                return {name: [dict(r) for r in db.execute(f"SELECT {fields} FROM {name}")] for name, fields in FIELDS.items()}
+            self.source.rows = capture()
+            self.source.schema_version = 12
+            self.assertEqual(self.source.rows["deliveries"][0]["state"], "pending")
+            create(self.source, "test", "", archive, key)
+            verify(archive, key, self.folder, target)
+            db.executescript(migrations[12].read_text(encoding="utf8"))
+            self.assertEqual(capture(), self.source.rows)
+        with contextlib.closing(sqlite3.connect(target)) as restored:
+            self.assertEqual(restored.execute("SELECT public,status FROM forms").fetchone(), ("same-link", "paused"))
+            self.assertEqual(restored.execute("SELECT id FROM submissions").fetchone(), (receipt,))
+            self.assertEqual(restored.execute("SELECT count(*) FROM deliveries").fetchone(), (0,))
+            for kind in ("members", "deliveries"):
+                data, = restored.execute("SELECT data FROM historical WHERE kind=?", (kind,)).fetchone()
+                self.assertEqual(json.loads(data), self.source.rows[kind][0])
+
     def test_unknown_schema_releases_freeze(self):
-        self.source.schema_version = 13
+        self.source.schema_version = 14
         with self.assertRaises(ValueError):
             self.source.snapshot(self.folder, "test", "")
         self.assertTrue(self.source.closed)

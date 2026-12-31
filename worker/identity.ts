@@ -178,17 +178,18 @@ export async function checkInstallation(c: C) {
     )
       throw new Problem(503, "INSTALLATION_MISMATCH");
   } else if (
-    !valid(setupKey(c.env)) ||
-    equal(setupKey(c.env), c.env.APP_MASTER_KEY)
+    accessConfig(c.env) === undefined &&
+    (!valid(setupKey(c.env)) || equal(setupKey(c.env), c.env.APP_MASTER_KEY))
   )
     throw new Problem(503, "SETUP_REQUIRED");
   // Verify the current schema before the first claim and during readiness probes.
   if (!row.owner || c.req.path === "/healthz")
     await c.env.DB.prepare(
-      "SELECT setup_link FROM formnyx_setup UNION ALL SELECT id FROM versions INDEXED BY version_history LIMIT 0",
+      "SELECT setup_link FROM formnyx_setup UNION ALL SELECT id FROM versions INDEXED BY version_history UNION ALL SELECT mail_status FROM deliveries LIMIT 0",
     ).run();
   return row;
 }
+import { linkedUser, accessConfig } from "./access";
 export const api = new Hono<Runtime>();
 api.use("*", async (c, next) => {
   const origin = new URL(c.req.url).origin;
@@ -197,6 +198,115 @@ api.use("*", async (c, next) => {
   const row = await checkInstallation(c);
   c.set("instance", row.instance);
   c.set("owner", row.owner);
+  const config = accessConfig(c.env);
+  if (config !== undefined) {
+    if (c.req.path === "/api/v1/auth/logout" && c.req.method === "POST")
+      return c.json({ access: true });
+    if (
+      /^\/api\/v1\/(auth|account|setup)(\/|$)/.test(c.req.path) &&
+      c.req.path !== "/api/v1/setup/status"
+    )
+      throw new Problem(
+        403,
+        "ACCESS_MANAGED",
+        "Use Cloudflare Access to manage sign-in.",
+      );
+    const linked = await linkedUser(config, c.executionCtx.access);
+    if (
+      linked?.email &&
+      !(await sql(
+        c,
+        "SELECT 1 FROM user WHERE id=? AND lower(email)=?",
+        linked.id,
+        linked.email,
+      ).first())
+    ) {
+      const claim = !row.owner;
+      if (
+        claim &&
+        (linked.claimOrigin !== origin || !origin.startsWith("https://"))
+      )
+        throw new Problem(403, "OWNER_ONLY");
+      if (c.req.path === "/api/v1/setup/status" && c.req.method === "GET")
+        return c.json({
+          accessSetup: claim ? "owner" : "member",
+          claimed: !!row.owner,
+          staging: c.env.STAGING === "true",
+        });
+      if (
+        c.req.path !== "/api/v1/access/register" ||
+        c.req.method !== "POST" ||
+        !linked.fresh
+      )
+        throw new Problem(403, "SIGN_IN_AGAIN");
+      const now = Date.now(),
+        org = uuid(),
+        project = uuid();
+      const statements = [
+        sql(
+          c,
+          `INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) SELECT ?,?,?,1,?,? WHERE ${ready} AND (SELECT owner FROM installation WHERE id=1) IS ? ${claim ? "AND NOT EXISTS(SELECT 1 FROM user)" : ""}`,
+          linked.id,
+          linked.email.split("@")[0],
+          linked.email,
+          now,
+          now,
+          row.owner,
+        ),
+      ];
+      if (claim)
+        statements.push(
+          sql(
+            c,
+            "UPDATE installation SET owner=?,origin=?,key_check=? WHERE id=1 AND owner IS NULL AND changes()=1",
+            linked.id,
+            origin,
+            await hash("key/" + row.instance + "/" + c.env.APP_MASTER_KEY),
+          ),
+          sql(
+            c,
+            "INSERT INTO orgs SELECT ?,'My organization' WHERE changes()=1",
+            org,
+          ),
+          sql(
+            c,
+            "INSERT INTO projects SELECT ?,?,'My project' WHERE changes()=1",
+            project,
+            org,
+          ),
+          sql(
+            c,
+            "INSERT INTO members SELECT ?,?,'owner' WHERE changes()=1",
+            project,
+            linked.id,
+          ),
+          sql(
+            c,
+            "INSERT INTO audit(project,actor,action,target,created) SELECT ?,?,'claim',?,? WHERE changes()=1",
+            project,
+            linked.id,
+            org,
+            now,
+          ),
+        );
+      const result = await c.env.DB.batch(statements);
+      if (!result[0].meta.changes) throw new Problem(409, "ALREADY_CLAIMED");
+      return c.json({ registered: true }, 201);
+    }
+    if (!row.owner) throw new Problem(403, "OWNER_ONLY");
+    if (
+      !linked ||
+      !(await sql(c, "SELECT 1 FROM user WHERE id=?", linked.id).first())
+    )
+      throw new Problem(
+        403,
+        "ACCESS_REQUIRED",
+        "Ask your administrator to check Cloudflare Access and your Formnyx account mapping.",
+      );
+    c.set("user", linked.id);
+    c.set("sessionId", "access");
+    c.set("fresh", linked.fresh);
+  }
   if (
     c.req.path.includes("/auth/") ||
     c.req.path.endsWith("/account/password") ||
@@ -505,6 +615,10 @@ api.post("/auth/recover", async (c) => {
   return c.json({ ok: true });
 });
 api.use("*", async (c, next) => {
+  if (accessConfig(c.env) !== undefined) {
+    await next();
+    return;
+  }
   const session = await (
     await auth(c)
   ).api.getSession({ headers: c.req.raw.headers });
@@ -613,6 +727,7 @@ api.get("/me", async (c) => {
     user,
     ...profile,
     owner: c.get("owner") === user,
+    ...(accessConfig(c.env) !== undefined ? { access: true } : {}),
     projects: projects.results,
   });
 });

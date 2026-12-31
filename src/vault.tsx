@@ -37,6 +37,42 @@ export function Vault({ project }: { project: Project }) {
   }, [path]);
   return (
     <div className="stack">
+      <section className="panel stack">
+        <h3>Database recovery</h3>
+        <p>
+          Cloudflare D1 Time Travel covers the last 7 days on Free. A restore
+          affects every project in this database and can replace newer
+          responses.
+        </p>
+        <details>
+          <summary>Before an update or restore</summary>
+          <ol>
+            <li>
+              Confirm the database bound to this Worker and record its current
+              bookmark and UTC time.
+            </li>
+            <li>
+              Verify a separate encrypted export and keep the original
+              installation secrets safe.
+            </li>
+            <li>
+              Pause intake before recovery. Preserve any newer responses and
+              reconcile their IDs before reopening forms.
+            </li>
+            <li>
+              Check sign-in, public URLs and notification history before
+              resuming. Rolling back Worker code does not restore D1.
+            </li>
+          </ol>
+          <a
+            href="https://developers.cloudflare.com/d1/reference/time-travel/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open D1 recovery instructions ↗
+          </a>
+        </details>
+      </section>
       <h3>Local Vault · {project.organization}</h3>
       <p>
         Keep a copy of original live responses, including recoverable trash, on

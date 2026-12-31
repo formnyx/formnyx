@@ -104,6 +104,7 @@ function Dashboard({
     return () => window.removeEventListener("popstate", back);
   }, []);
   const [tab, setTab] = useState(current),
+    [views, showViews] = useState<{ name: string; views: number }[]>([]),
     [trends, compare] = useState<
       { name: string; form: string; current: number; previous: number }[]
     >([]),
@@ -186,6 +187,11 @@ function Dashboard({
         cursor(page.nextCursor);
       }
       if (tab === "Analytics") {
+        showViews([]);
+        const metrics = await api<{ items?: typeof views }>(
+          root + "/views",
+        ).catch(() => ({ items: [] }));
+        showViews(metrics.items ?? []);
         compare((await api<{ items: typeof trends }>(root + "/trends")).items);
         count(
           (
@@ -415,7 +421,19 @@ function Dashboard({
             <Setup root={root} open={open} owner={me.owner} />
           )}{" "}
           {tab === "Alerts" && <Notifications root={root} owner={owner} />}
-          {tab === "Account" && <Account />}
+          {tab === "Account" &&
+            (me.access ? (
+              <section className="panel stack">
+                <h2>Cloudflare Access</h2>
+                <p>
+                  Your administrator manages sign-in. Sign out and authenticate
+                  again before sensitive changes.
+                </p>
+                <button onClick={logout}>End Access session</button>
+              </section>
+            ) : (
+              <Account />
+            ))}
           {tab === "Inbox" && (
             <Inbox
               key={project.id}
@@ -437,6 +455,21 @@ function Dashboard({
               <p>Excludes spam, tests and trash</p>
               {!busy && !totals.length && (
                 <p>Publish a form to start collecting responses.</p>
+              )}
+              {views.length > 0 && (
+                <section>
+                  <h3>Hosted and embedded page requests</h3>
+                  <p>
+                    Last 30 UTC dates · Includes reloads and bots. Direct
+                    endpoint submissions are separate.
+                  </p>
+                  {views.map((item, i) => (
+                    <div className="row" key={i}>
+                      <span className="grow">{item.name}</span>
+                      <strong>{item.views}</strong>
+                    </div>
+                  ))}
+                </section>
               )}
               {trends.length > 0 && (
                 <>
@@ -477,6 +510,36 @@ function Dashboard({
               {owner && (
                 <section className="invite-panel stack">
                   <h3>Invite a teammate</h3>
+                  {me.access && (
+                    <p>
+                      First add the teammate to the Cloudflare Access policy and
+                      map their identity in FORMNYX_ACCESS. This link grants
+                      only the selected project role.
+                    </p>
+                  )}
+                  <details>
+                    <summary>Client handover checklist</summary>
+                    <ol>
+                      <li>
+                        Confirm the client controls the domain and the
+                        installation recovery keys.
+                      </li>
+                      <li>
+                        Test the public endpoint and sender from a signed-out
+                        browser.
+                      </li>
+                      <li>
+                        Grant the minimum role, then verify that other projects
+                        are hidden.
+                      </li>
+                      <li>
+                        Verify an encrypted backup and revoke temporary
+                        invitations.
+                      </li>
+                    </ol>
+                    <p>Installation address · {location.origin}</p>
+                    <p>Project ID · {project.id}</p>
+                  </details>
                   <div className="invite-controls">
                     <label>
                       Project role

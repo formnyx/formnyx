@@ -4,12 +4,14 @@ import {
   api,
   date,
   message,
+  ApiError,
   type Project,
   type Entry,
   type Member,
 } from "./client";
 const statuses = ["new", "in_progress", "resolved", "spam", "archived"];
 type Note = { id: string; name: string; body: string; created: number };
+import { Assist } from "./assist";
 import { ResponseExport } from "./response-export";
 export function Inbox({
   user,
@@ -24,6 +26,7 @@ export function Inbox({
   members: Member[];
   manager: boolean;
 }) {
+  const [assist, enableAssist] = useState(false);
   const [entries, list] = useState<Entry[]>([]),
     [checked, check] = useState<Entry[]>([]),
     [status, filter] = useState(""),
@@ -96,7 +99,9 @@ export function Inbox({
   function discard() {
     const el = drawer.current;
     const tags = el?.querySelector<HTMLInputElement>('input[name="tags"]');
-    const note = el?.querySelector("textarea");
+    const note = el?.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Private note"]',
+    );
     return (
       (!note?.value && tags?.value === tags?.defaultValue) ||
       confirm("Discard unsaved tags or private note?")
@@ -160,13 +165,16 @@ export function Inbox({
     let active = true;
     wait(true);
     more(null);
+    let revision = 0;
     async function load() {
+      const current = ++revision;
       try {
         const res = await api<{
           items: Entry[];
           nextCursor: string | null;
           accessLost?: boolean;
           role?: string;
+          assist?: boolean;
         }>(
           path + "/submissions?" + params,
           "GET",
@@ -174,7 +182,7 @@ export function Inbox({
           undefined,
           request.signal,
         );
-        if (active) {
+        if (active && current === revision) {
           if (res.accessLost || (res.role && res.role !== project.role)) {
             list([]);
             check([]);
@@ -187,14 +195,30 @@ export function Inbox({
             );
             return;
           }
+          enableAssist(!!res.assist);
           list(res.items);
           more(res.nextCursor);
           error("");
         }
       } catch (e) {
-        if (active) error(message(e));
+        if (active && current === revision) {
+          error(message(e));
+          if (
+            e instanceof ApiError &&
+            [
+              "SIGN_IN_REQUIRED",
+              "ACCESS_REQUIRED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+            ].includes(e.code)
+          ) {
+            list([]);
+            check([]);
+            select(undefined);
+          }
+        }
       } finally {
-        if (active) wait(false);
+        if (active && current === revision) wait(false);
       }
     }
     let timer: ReturnType<typeof setTimeout>;
@@ -202,6 +226,10 @@ export function Inbox({
       if (!document.hidden) await load();
       if (active) timer = setTimeout(poll, 30000);
     }
+    function resume() {
+      if (!document.hidden && active) void load();
+    }
+    document.addEventListener("visibilitychange", resume);
     const initial = setTimeout(async () => {
       await load();
       if (active) timer = setTimeout(poll, 30000);
@@ -209,6 +237,7 @@ export function Inbox({
     return () => {
       active = false;
       request.abort();
+      document.removeEventListener("visibilitychange", resume);
       clearTimeout(initial);
       clearTimeout(timer);
     };
@@ -547,6 +576,7 @@ export function Inbox({
       {selected && (
         <Drawer
           key={selected.id}
+          assist={assist}
           initial={selected}
           members={members}
           manager={manager}
@@ -591,6 +621,7 @@ function Answer({ value, depth = 0 }: { value: unknown; depth?: number }) {
 }
 
 function Drawer({
+  assist,
   initial,
   staff,
   manager,
@@ -600,6 +631,7 @@ function Drawer({
   close,
   refresh,
 }: {
+  assist: boolean;
   initial: Entry;
   staff: boolean;
   manager: boolean;
@@ -692,6 +724,15 @@ function Drawer({
         </button>
       </div>
       <small>{date(selected.created)}</small>
+      {staff && !!selected.attachment && !selected.deleted && (
+        <p>
+          <a href={"/api/v1/submissions/" + selected.id + "/file"}>
+            Scan and download attachment
+          </a>{" "}
+          · Untrusted file. Scan before opening.
+        </p>
+      )}
+      {assist && staff && !selected.deleted && <Assist entry={selected} />}
       {Object.entries(selected.payload).map(([k, v]) => (
         <div className="answer" key={k}>
           <small>{k}</small>

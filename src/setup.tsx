@@ -18,6 +18,13 @@ const labels = {
   unavailable: "Unavailable",
 };
 type Report = {
+  weekly?: boolean;
+  activity?: {
+    receipt: number | null;
+    due: number | null;
+    sent: number | null;
+    outcome: string | null;
+  };
   progress: {
     created: boolean;
     published: boolean;
@@ -108,6 +115,70 @@ export function Setup({
           Re-check
         </button>
       </section>
+      {data?.activity && (
+        <section className="panel stack" aria-label="Project activity">
+          <h3>Project activity</h3>
+          <div className="activity-grid">
+            <div>
+              <small>Last live response</small>
+              <strong>
+                {data.activity.receipt
+                  ? date(data.activity.receipt)
+                  : "None recorded"}
+              </strong>
+            </div>
+            <div>
+              <small>Oldest scheduled alert</small>
+              <strong>
+                {data.activity.due === null
+                  ? "No pending alerts"
+                  : data.activity.due > data.checkedAt
+                    ? "Due " + date(data.activity.due)
+                    : Math.floor((data.checkedAt - data.activity.due) / 60000) +
+                      " min past due"}
+              </strong>
+            </div>
+            <div>
+              <small>Latest email outcome</small>
+              <strong>{data.activity.outcome ?? "No email history"}</strong>
+              {data.activity.sent && <small>{date(data.activity.sent)}</small>}
+            </div>
+            <div>
+              <small>EMAIL binding</small>
+              <strong>{data.native ? "Present" : "Absent"}</strong>
+              <small>Shared installation setting</small>
+            </div>
+          </div>
+          <small>
+            {data.weekly && "Weekly email summary enabled for Monday UTC. "}
+            Cloudflare quotas are shared across your account. These project
+            checks cannot measure remaining capacity.
+          </small>
+          <div className="row">
+            <a
+              href="https://dash.cloudflare.com/?to=/:account/workers"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Worker metrics ↗
+            </a>
+            <a
+              href="https://dash.cloudflare.com/?to=/:account/workers/d1"
+              target="_blank"
+              rel="noreferrer"
+            >
+              D1 usage ↗
+            </a>
+            <a
+              href="https://dash.cloudflare.com/?to=/:account/workers/queues"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Queue metrics ↗
+            </a>
+          </div>
+        </section>
+      )}
       {data && <Checklist progress={data.progress} open={open} root={root} />}
       {data &&
         ["Core services", "Optional features"].map((label, i) => (

@@ -85,6 +85,7 @@ export async function notify(
   deliveryId: string = crypto.randomUUID(),
   code?: string,
   report?: (code: string) => void,
+  receipt?: (messageId: string) => void,
 ): Promise<Outcome> {
   if (!available(env)[d.channel]) return "failed";
   const text = test
@@ -108,7 +109,15 @@ export async function notify(
       } catch {
         return "failed";
       }
-      return await sendEmail(env, config, text, test, deliveryId, report);
+      return await sendEmail(
+        env,
+        config,
+        text,
+        test,
+        deliveryId,
+        report,
+        receipt,
+      );
     }
     if (!hook.safeParse(target).success) return "failed";
     const response = await fetch(target, {

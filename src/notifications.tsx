@@ -32,10 +32,31 @@ type Status = {
     id: string;
     channel: string;
     state: string;
+    submission?: string;
+    diagnostic?: string;
+    mail_status?: string;
+    mail_at?: number;
+    due?: number;
     attempts: number;
     updated: number;
     active: number;
   }[];
+};
+const advice: Record<string, string> = {
+  pending: "Queued. Formnyx will pick up this alert automatically.",
+  sending: "Sending now. Wait for an outcome before retrying.",
+  accepted: "Cloudflare accepted the request. Inbox delivery is unconfirmed.",
+  unknown:
+    "The alert may have arrived. Check the provider activity log before retrying.",
+  failed: "Check the sender and verified recipient before retrying.",
+  cancelled: "Delivery stopped. Check the response and destination.",
+  delivered:
+    "The recipient’s mail server accepted the message. Check spam if it is missing.",
+  deferred: "The receiving server delayed delivery. Wait for another event.",
+  bounced:
+    "The recipient’s server returned the message. Check the address in Alerts.",
+  rejected:
+    "The provider rejected this message. Check the sending domain and recipient.",
 };
 const labels = {
   draft: "Awaiting test",
@@ -523,9 +544,27 @@ export function Notifications({
         {data?.history.map((d) => (
           <div className="row alert-actions" key={d.id}>
             <b>{d.channel}</b>
-            <span className="badge">{d.state}</span>
+            <span className="badge">{d.mail_status || d.state}</span>
             <small className="grow">
               {date(d.updated)} · Attempts {d.attempts}
+              <br />
+              {d.channel === "email"
+                ? advice[d.mail_status || d.state]
+                : "Check the connected service for confirmation."}
+              {d.diagnostic && Object.hasOwn(emailGuides, d.diagnostic) && (
+                <>
+                  <br />
+                  {emailGuides[d.diagnostic as keyof typeof emailGuides]}
+                </>
+              )}
+              {d.state === "pending" && d.due && d.due > Date.now() ? (
+                <>
+                  <br />
+                  Next attempt after {date(d.due)}
+                </>
+              ) : null}
+              <br />
+              Response {d.submission?.slice(0, 8)} · Alert {d.id.slice(0, 10)}
             </small>
             {owner && d.state === "unknown" && !!d.active && (
               <button

@@ -1,3 +1,4 @@
+import { providerKey } from "./mail-events.ts";
 import { notify, type Destination } from "./provider.ts";
 const ready = "(SELECT maintenance FROM installation WHERE id=1)=0";
 const uuid = () => crypto.randomUUID();
@@ -19,20 +20,43 @@ export async function deliver(env: Env, id: string) {
   )
     .bind(claim.destination, id, fence, Date.now() + 8000)
     .first<Destination & { instance: string }>();
+  let diagnostic: string | null = null,
+    provider: string | undefined;
   const outcome = target
-    ? await notify(env, target.instance, target, false, id)
+    ? await notify(
+        env,
+        target.instance,
+        target,
+        false,
+        id,
+        undefined,
+        (code) => (diagnostic = code),
+        (key) => (provider = key),
+      )
     : "cancelled";
   const retry = outcome === "limited" && claim.attempts < 5;
   const state = retry ? "pending" : outcome === "limited" ? "failed" : outcome;
   const delay = retry
     ? ([60, 300, 1800, 7200][claim.attempts - 1] + Math.random() * 10) * 1000
     : 0;
+  const key =
+    outcome === "accepted" && provider ? await providerKey(provider) : null;
   const end = Date.now();
   await env.DB.prepare(
     `UPDATE deliveries SET state=CASE WHEN ?='pending' AND (NOT EXISTS(SELECT 1 FROM destinations WHERE id=deliveries.destination AND state='active') OR NOT EXISTS(SELECT 1 FROM submissions WHERE id=deliveries.submission AND deleted IS NULL AND status!='spam')) THEN 'cancelled' ELSE ? END,
- due=?,updated=?,lease=NULL,fence=NULL WHERE id=? AND state='sending' AND fence=? AND lease>?`,
+ due=?,updated=?,diagnostic=?,provider_key=?,mail_status=NULL,mail_at=NULL,lease=NULL,fence=NULL WHERE id=? AND state='sending' AND fence=? AND lease>?`,
   )
-    .bind(state, state, Math.ceil(end + delay), end, id, fence, end)
+    .bind(
+      state,
+      state,
+      Math.ceil(end + delay),
+      end,
+      diagnostic,
+      key,
+      id,
+      fence,
+      end,
+    )
     .run();
 }
 export async function wakeDeliveries(env: Env, now: number) {

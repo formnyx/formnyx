@@ -64,11 +64,15 @@ export async function sendEmail(
   test: boolean,
   deliveryId: string,
   report?: (code: string) => void,
+  receipt?: (messageId: string) => void,
+  weekly = false,
 ): Promise<Outcome> {
   const { from, to } = c;
-  const subject = test
-    ? "Verify your Formnyx email alerts"
-    : "New Formnyx response";
+  const subject = weekly
+    ? "Weekly Formnyx alert summary"
+    : test
+      ? "Verify your Formnyx email alerts"
+      : "New Formnyx response";
   // The body is application text only. Never render fields, names, addresses or links from forms.
   const html =
     "<p>" +
@@ -87,7 +91,9 @@ export async function sendEmail(
           timer = setTimeout(() => resolve(null), 8000);
         }),
       ]);
-      return nonempty(response?.messageId) ? "accepted" : "unknown";
+      if (!nonempty(response?.messageId)) return "unknown";
+      receipt?.(response!.messageId!);
+      return "accepted";
     } catch (e) {
       const code = (e as { code?: string })?.code || "";
       if (typeof code === "string" && Object.hasOwn(emailGuides, code))
@@ -146,6 +152,7 @@ export async function sendEmail(
   )
     return "failed";
   if (!data?.success || !nonempty(info?.message_id)) return "unknown";
+  receipt?.(info!.message_id!);
   return [...(info?.delivered ?? []), ...(info?.queued ?? [])].some(
     (x) => x.toLowerCase() === to.toLowerCase(),
   )

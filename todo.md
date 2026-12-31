@@ -2,10 +2,20 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## Cloudflare pilots
+
+- [x] Run local synthetic tests and the [capacity model](verification/evidence.md) on schema 13.
+- [x] Install from the staged tree, verify a populated schema 12 export and compare projections through migration. Simulate interruption and reconcile later receipts locally.
+- [x] Rehearse identity remapping and revocation, deny file access during a role change and verify encrypted attachment restore offline.
+- [x] Test AI consent, all five suggestion actions, failure handling and budget limits with synthetic data.
+- [ ] Measure a deployed interruption and rollback against isolated resources before approving live upgrades.
+- [ ] In an authorized sandbox verify actual delivery events and quota behavior, Access owner recovery and team revocation, public embeds and Turnstile retries, inbound routing and digest schedules. Keep [optional bindings](docs/cloudflare-options.md) off until validated.
+- [ ] Verify a real private scanner and R2 restore with metadata, retention policy and cost limits. Confirm provider terms, consent and costs before enabling AI.
+
 ## Launch checks for the current branch
 
 - [x] Test late drawer responses, interrupted invitations, concurrent password recovery and lost delivery acknowledgements locally.
-- [x] Rehearse encrypted recovery for schema versions 8 through 12 and offline host reversal with synthetic data.
+- [x] Rehearse encrypted recovery for schema versions 8 through 13 and offline host reversal with synthetic data.
 - [x] Check browser framing, stale published forms, dashboard protection and role changes with local bindings.
 - [x] Rehearse a local address change and rollback. Confirm retired sessions stay invalid and the new receipt survives.
 - [ ] Rehearse the hosted deploy button on a fresh Free installation and record setup and sign-in CPU results.
@@ -106,7 +116,7 @@ Follow in order. Mark work complete only after recording the test and result in 
 - [x] Show project-scoped scheduler, queue, inbox query and email evidence. Keep unsupported services visibly unavailable.
 - [ ] Verify a fresh Free deployment, scheduler and queue recovery, live native mail with a configured domain, and measured time to first response.
 - [ ] Exercise large migrations and recovery under load. Resolve the intake pause during snapshots before promising uninterrupted recovery.
-- [ ] Implement optional file storage, AI opt-in and budgets, push acknowledgments, challenge verification and automatic encrypted backups. Test each before enabling it.
+- [ ] Pilot file storage, AI budgets and challenge verification on authorized resources. Evaluate push acknowledgments and scheduled encrypted backups separately.
 - [ ] Verify accessibility, localization, RTL, dark theme, CPU and bundle budgets. Exercise permission changes and provider regressions on an isolated deployment.
 - [ ] Review remaining enterprise requirements including identity federation, audit export, retention controls and documented support commitments before making enterprise claims.
 
