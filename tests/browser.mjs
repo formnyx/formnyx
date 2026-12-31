@@ -96,7 +96,7 @@ try {
     throw Error("Missing local D1 setup table");
   }
 
-  const email = "owner@example.org";
+  const email = passwordSetup ? "owner@formnyx.invalid" : "owner@example.org";
   const click = async (name) =>
     page.getByRole("button", { name, exact: true }).click();
   async function readiness(ready) {
@@ -163,8 +163,7 @@ try {
     assert.equal(await page.locator("input[name=proof]").count(), 0);
     assert.equal(privateSetupLink(), undefined);
     await capture("password-setup", true);
-    await page.getByLabel("Your name").fill("Test Owner");
-    await page.getByLabel("Email address").fill(email);
+    await expect(page.getByLabel("Email address")).toHaveCount(0);
     await page.getByLabel("Owner setup password").fill("incorrect-password");
     await page.route(
       "**/api/v1/setup/claim",
@@ -173,7 +172,9 @@ try {
     );
     await click("Create workspace");
     await page.getByText(/Setup is unavailable/).waitFor();
-    await expect(page.getByLabel("Email address")).toHaveValue(email);
+    await expect(page.getByLabel("Owner setup password")).toHaveValue(
+      "incorrect-password",
+    );
     await click("Create workspace");
     await page.getByText(/Enter the owner setup password/).waitFor();
   } else {
@@ -231,8 +232,10 @@ try {
     assert.ok(!(await page.content()).includes(proof));
     await capture("verified", true);
   }
-  await page.getByLabel("Your name").fill("Test Owner");
-  await page.getByLabel("Email address").fill(email);
+  if (!passwordSetup) {
+    await page.getByLabel("Your name").fill("Test Owner");
+    await page.getByLabel("Email address").fill(email);
+  }
   await page.getByLabel("Password").fill(password);
   await click("Create workspace");
   await page.getByText("No forms yet").waitFor();
@@ -251,7 +254,12 @@ try {
     assert.equal(claim.status(), 403);
     const other = await browser.newPage();
     await other.goto(base);
-    await other.getByLabel("Email address").fill(email);
+    await other.getByText("Welcome back").waitFor();
+    await expect(other.getByLabel("Email address")).toHaveCount(0);
+    await other.getByText("Sign in with a team email").click();
+    await expect(other.getByLabel("Email address")).toBeVisible();
+    await other.getByText("Sign in as owner").click();
+    await expect(other.getByLabel("Email address")).toHaveCount(0);
     await other.getByLabel("Password").fill(password);
     await other.getByRole("button", { name: "Sign in", exact: true }).click();
     await other.getByText("No forms yet").waitFor();
@@ -278,6 +286,48 @@ try {
   await capture("templates", true);
   const gallery = page.getByRole("dialog");
   await expect(gallery.locator(".template-list button")).toHaveCount(18);
+  await gallery.getByText("Build with AI").click();
+  await gallery.getByLabel("Describe your form").fill("Workshop RSVP");
+  await gallery.getByLabel("Add reference image").setInputFiles({
+    name: "sample.png",
+    mimeType: "image/png",
+    buffer: await gallery.locator("summary").screenshot(),
+  });
+  await expect(gallery.getByAltText("Form reference")).toBeVisible();
+  await page.route(
+    "**/generate-form",
+    (route) => {
+      const data = route.request().postDataJSON();
+      assert.ok(
+        data.image.startsWith("/9j/") &&
+          data.consent &&
+          data.prompt === "Workshop RSVP",
+      );
+      return route.fulfill({
+        json: {
+          name: "Workshop RSVP",
+          description: "Register",
+          hosted: true,
+          strict: true,
+          embed: false,
+          theme: "dark",
+          submit: "Register",
+          success: "Saved",
+          autoAssign: null,
+          origins: [],
+          fields: [
+            { key: "name", label: "Name", required: true, type: "text" },
+          ],
+        },
+      });
+    },
+    { times: 1 },
+  );
+  await gallery.getByText("Generate preview").click();
+  await expect(gallery.getByText("Open draft in Studio")).toBeVisible();
+  await gallery.getByText("Back", { exact: true }).click();
+  await gallery.getByText("Remove image").click();
+  await gallery.getByText("Build with AI").click();
   await gallery.getByLabel("Search templates").fill("ticket");
   await expect(gallery.locator(".template-list button")).toHaveCount(1);
   await gallery.getByLabel("Search templates").fill("");
@@ -392,6 +442,82 @@ try {
   await click("Inbox");
   await page.locator(".entry").first().waitFor();
   await capture("inbox", true);
+  // Expire freshness on the locally seeded session without changing its lifetime.
+  const sessionDB = new DatabaseSync(resolve(dir, localDb));
+  try {
+    const oldState = await page.context().storageState();
+    const oldSession = sessionDB
+      .prepare(
+        "SELECT id,createdAt FROM session ORDER BY createdAt ASC LIMIT 1",
+      )
+      .get();
+    const stale = new Date(Date.now() - 12 * 60 * 1000);
+    sessionDB
+      .prepare("UPDATE session SET createdAt=? WHERE id=?")
+      .run(
+        typeof oldSession.createdAt === "number"
+          ? stale.getTime()
+          : stale.toISOString(),
+        oldSession.id,
+      );
+    const confirmDialog = page.getByRole("dialog", {
+      name: "Confirm your identity",
+    });
+    const exportButton = page.locator(".export-actions button");
+    const search = page.getByLabel(/^Search last/);
+    await search.fill("Retry");
+    await expect(page.locator(".entry").first()).toBeVisible();
+    await exportButton.click();
+    await expect(confirmDialog).toBeVisible();
+    await confirmDialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(search).toHaveValue("Retry");
+    await exportButton.click();
+    await confirmDialog
+      .getByLabel("Workspace password")
+      .fill("wrong-test-password");
+    await confirmDialog
+      .getByRole("button", { name: "Confirm identity" })
+      .click();
+    await expect(confirmDialog.getByRole("alert")).toBeVisible();
+    assert.equal(
+      sessionDB.prepare("SELECT id FROM session WHERE id=?").get(oldSession.id)
+        ?.id,
+      oldSession.id,
+    );
+    await confirmDialog.getByLabel("Workspace password").fill(password);
+    await confirmDialog
+      .getByRole("button", { name: "Confirm identity" })
+      .click();
+    await expect(confirmDialog).toBeHidden({ timeout: 20000 });
+    await expect(search).toHaveValue("Retry");
+    const revoked = await browser.newContext({ storageState: oldState });
+    try {
+      assert.equal(
+        (await revoked.request.get(base + "/api/v1/me")).status(),
+        401,
+      );
+      assert.equal(
+        (
+          await revoked.request.post(base + "/api/v1/account/confirm", {
+            headers: { Origin: base },
+            data: { password },
+          })
+        ).status(),
+        401,
+      );
+    } finally {
+      await revoked.close();
+    }
+    const download = page.waitForEvent("download");
+    await exportButton.click();
+    await download;
+    await search.fill("");
+    console.log(
+      "Fresh confirmation, cancellation, password retry and retired session passed",
+    );
+  } finally {
+    sessionDB.close();
+  }
   await page.locator(".saved-filters summary").click();
   const period = page.getByLabel("Search period");
   await period.selectOption("90");
@@ -1271,6 +1397,30 @@ try {
   console.log(
     "Owner export freeze, secret exclusion, release and token retirement passed",
   );
+  const { submissionExample } = await import("../shared/integration.ts");
+  const snippetReceipts = await external.evaluate(
+    async ({ script, data }) => {
+      const form = document.createElement("form");
+      for (const [key, value] of Object.entries(data)) {
+        const input = document.createElement("input");
+        input.name = key;
+        input.value = String(value);
+        form.append(input);
+      }
+      // Execute the same locally generated example copied by Studio.
+      const send = Function(
+        "form",
+        script + "\nreturn prepareSubmission(form);",
+      )(form);
+      return [await send(), await send()];
+    },
+    {
+      script: submissionExample(endpoint),
+      data: { ...data, name: "Snippet retry" },
+    },
+  );
+  assert.equal(snippetReceipts[0].status, "accepted");
+  assert.equal(snippetReceipts[0].id, snippetReceipts[1].id);
   const freshReceipt = await submitExternal("multipart", {
     ...data,
     name: "External sender",
@@ -1285,7 +1435,12 @@ try {
     persisted.items.filter((r) => r.id === freshReceipt.receipt.id).length,
     1,
   );
+  assert.equal(
+    persisted.items.filter((r) => r.id === snippetReceipts[0].id).length,
+    1,
+  );
   await external.close();
+  console.log("Studio snippet retry from another origin returned one receipt");
   console.log("Cross-origin receipt matched exactly one stored entry");
   {
     const restricted = await (
@@ -1875,7 +2030,7 @@ try {
   await forgot.goto(base);
   await forgot.getByRole("button", { name: "Forgot password?" }).click();
   await forgot.getByLabel("Recovery code", { exact: true }).fill(reset.proof);
-  await forgot.getByLabel("Email address").fill(email);
+  if (!passwordSetup) await forgot.getByLabel("Email address").fill(email);
   await forgot.getByLabel("New password", { exact: true }).fill(reset.password);
   await forgot
     .getByLabel("Confirm new password", { exact: true })

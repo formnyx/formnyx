@@ -186,6 +186,8 @@ function SignIn({
   studio?: string;
   info?: InviteInfo;
 }) {
+  const [team, setTeam] = useState(false);
+  const ownerLogin = mode === "owner-login" && !team;
   const automatic = mode === "auto";
   const passwordSetup = mode === "password";
   const claim = mode === "claim" || automatic || passwordSetup;
@@ -315,8 +317,9 @@ function SignIn({
               </div>
             ) : passwordSetup ? (
               <p>
-                Use the owner password you chose when deploying Formnyx. You’ll
-                sign in with this email and password next time.
+                Enter the password you set in Cloudflare when you deployed
+                Formnyx. This protects your workspace from being claimed by a
+                visitor.
               </p>
             ) : automatic ? (
               <div className="setup-guide">
@@ -328,7 +331,9 @@ function SignIn({
                 {claim
                   ? "Claim this installation with your bootstrap secret and create the owner account."
                   : recover
-                    ? "Enter your email and the one-time code you saved in Account. Resetting signs out all devices and disconnects backups. Save a new code after signing in."
+                    ? ownerLogin
+                      ? "Enter the recovery code saved in Account and choose a new password. This signs out all devices."
+                      : "Enter your email and the one-time code you saved in Account. Resetting signs out all devices and disconnects backups. Save a new code after signing in."
                     : "Sign in to access your forms and responses."}
               </p>
             )}
@@ -348,7 +353,7 @@ function SignIn({
                 />
               </label>
             )}
-            {(claim || join) && (
+            {((claim && !passwordSetup) || join) && (
               <label>
                 Your name
                 <input
@@ -361,16 +366,18 @@ function SignIn({
             )}
             {!current && (
               <>
-                <label>
-                  Email address
-                  <input
-                    type="email"
-                    name="email"
-                    required
-                    placeholder="you@company.com"
-                    autoComplete="email"
-                  />
-                </label>
+                {!passwordSetup && !ownerLogin && (
+                  <label>
+                    Email address
+                    <input
+                      type="email"
+                      name="email"
+                      required
+                      placeholder="you@company.com"
+                      autoComplete="email"
+                    />
+                  </label>
+                )}
                 <label>
                   {recover
                     ? "New password"
@@ -458,6 +465,18 @@ function SignIn({
                       : "Sign in"}
               <ArrowRight />
             </button>
+            {mode === "owner-login" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setTeam(!team);
+                  fail("");
+                }}
+              >
+                {team ? "Sign in as owner" : "Sign in with a team email"}
+              </button>
+            )}
             {!claim && !invite && (
               <button
                 type="button"
@@ -513,6 +532,7 @@ function App() {
         staging: boolean;
         ownerCode?: boolean;
         passwordSetup?: boolean;
+        passwordOnly?: boolean;
         invalidPasswordConfig?: boolean;
         verified?: boolean;
         studio?: string;
@@ -544,7 +564,8 @@ function App() {
         showInvite(details);
         return set("login");
       }
-      if (res.status === 401) return set("login");
+      if (res.status === 401)
+        return set(status.passwordOnly ? "owner-login" : "login");
       if (!res.ok) throw new Error("Workspace unavailable");
       user((await res.json()) as Me);
     })().catch((e) => fail(message(e)));

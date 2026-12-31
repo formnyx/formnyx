@@ -32,6 +32,8 @@ export function ResponseExport({ path, params, disabled }: Props) {
           const failure = (await response.json().catch(() => null)) as {
             error?: { code?: string };
           } | null;
+          if (failure?.error?.code === "SIGN_IN_AGAIN")
+            window.dispatchEvent(new Event("formnyx-confirm-session"));
           throw new Error(
             failure?.error?.code === "SIGN_IN_AGAIN" || response.status === 401
               ? "Sign in again before exporting."

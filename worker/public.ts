@@ -55,6 +55,22 @@ type Form = {
   instance: string;
 };
 async function lookup(c: C) {
+  try {
+    return await lookupForm(c);
+  } catch (error) {
+    // Only generic lookup failures. A resolved form always applies its own origin policy.
+    if (
+      c.req.path.startsWith("/f/") &&
+      error instanceof Problem &&
+      ["FORM_UNAVAILABLE", "MAINTENANCE", "RATE_LIMITED"].includes(error.code)
+    ) {
+      c.header("Access-Control-Allow-Origin", "*");
+      c.header("Access-Control-Expose-Headers", "Retry-After, X-Request-Id");
+    }
+    throw error;
+  }
+}
+async function lookupForm(c: C) {
   const id = c.req.param("id") || "";
   if (!/^[A-Za-z0-9_-]{22}$/.test(id))
     throw new Problem(404, "FORM_UNAVAILABLE");

@@ -31,11 +31,40 @@ const receipt = await response.json()
 if (!response.ok) throw new Error(receipt.error?.message ?? 'Check the request')
 ```
 
+### Integrate an existing site
+
+For a standard contact form, match each name to the published field key. Replace the action with your own **Studio → Share → POST endpoint**. Use a disposable form with alerts disabled for tests.
+
+```html
+<form action="https://forms.example.org/f/REPLACE_WITH_PUBLIC_ID" method="post">
+  <label>Name <input name="name" required></label>
+  <label>Email <input name="email" type="email" required></label>
+  <label>Message <textarea name="message" required></textarea></label>
+  <button type="submit">Send</button>
+</form>
+```
+
+For JavaScript, copy **JavaScript submission** from Share. On HTTPS or localhost, call `const send = prepareSubmission(form)` once to capture the answers and a unique nonce. Await `send()` and store the returned receipt ID. On an ambiguous network failure, keep that same function for an explicit retry. If the visitor edits the answers, explain the first attempt may have succeeded before preparing another. Never reuse the nonce across different visitors. Reloading loses the in-memory retry state.
+
+In React or Next.js client components, call `event.preventDefault()` in onSubmit and pass `event.currentTarget` to prepareSubmission before awaiting anything. Keep the pending function in a component ref. Disable concurrent sends, clear the ref on success and show errors in an accessible status region. Avoid re-rendering the form from scratch on failure. For protected forms, start with the hosted link or embed so challenge tokens refresh correctly.
+
+For an AI website builder, give it the public endpoint and field keys only. Ask it to preserve native form submission, send credentials-free requests, display success only after an accepted receipt with an ID, and reuse the same pending request on retry. Never paste the dashboard password, Access configuration or deployment secrets.
+
+Before switching traffic, submit a unique synthetic message from the actual website origin. Compare the receipt ID in Inbox, retry once with the same nonce and confirm exactly one entry. Confirm notifications separately. Switch the form action only after verification. Keep the previous action for rollback and check both inboxes during cutover.
+
+### Pause, archive and restore
+
+Pause stops live submissions. Resume explicitly reopens a published form. In **Studio → Share**, archive a draft, paused or active form without deleting its versions, URL or responses. Restore brings an unpublished form back as a draft and a previously published form back paused. Review the version, publish any edits, then resume collection. Existing responses remain searchable.
+
 ## Filter and export responses
+
+Open a response to see its original published labels. Unknown fields show their keys. Expand **Raw answers** for the original values and keys used in exports. Choice values are stored as their original text.
+
+Search matches a literal substring within a single answer, including nested values. Field keys and labels are excluded. ASCII letters ignore case. Accented and non-Latin characters match exactly, including case. Quotes and punctuation are literal. Boolean values match true or false. Search is limited to the selected date range. Narrow the time window and form on busy installations.
 
 Use **All forms** to select one form. Changing filters returns to the first page. Use **Previous page** to go back without clearing the filters.
 
-Owners and managers can export after a recent sign-in. Choose **Current page** or **All matching responses**, select CSV or JSON and click Export. All matching starts on page one and respects the active filters. Results are read live, so changes during export can affect them. If the browser reaches 20 MB of response data or a CSV is too wide, narrow the filters. No partial file is saved.
+Owners and managers can export after a recent sign-in. If your password session needs confirmation, enter your current password in the dialog. Cancel keeps your work open. After confirming, repeat the action yourself. Formnyx never automatically retries the blocked action. Access-managed users must refresh their identity through Cloudflare. Choose **Current page** or **All matching responses**, select CSV or JSON and click Export. All matching starts on page one and respects the active filters. Results are read live, so changes during export can affect them. If the browser reaches 20 MB of response data or a CSV is too wide, narrow the filters. No partial file is saved.
 
 ## Invite a teammate
 
@@ -96,3 +125,9 @@ If setup is interrupted, reopen the original private link before it expires and 
 ### Embedding and indexing
 
 New hosted pages ask crawlers to skip indexing by default. Existing pages retain their policy. Anyone with the link can still open a public page. In Studio, review the published embedding policy and inventory current sites before changing it. Include every ancestor of a nested iframe as a separate HTTPS origin, without a path or wildcard. An empty list allows any HTTPS parent when embedding is on. Publish to apply. This controls framing of /embed/ pages. Submission origins separately control cross-site form requests and browser responses. Neither setting authenticates a visitor.
+
+## Diagnosing a browser endpoint test
+
+Use the hosted page link to fill in a form in a browser. The /f/ URL accepts POST. Opening that URL in the address bar sends GET and returns 405. For a tester choose POST, set Accept to application/json, and send the published field keys with all required values. Let the browser set the multipart boundary. For a strict template a single email field may be insufficient. A 422 response can include field errors.
+
+Check Studio → Settings → Allowed HTTPS origins. Use the sending page's origin including its scheme, hostname and nonstandard port. Paths, wildcards and sandboxed null origins are not equivalent. Save and publish changes. Test from the real site when a sandbox hides its origin. Cloudflare Access on all traffic may also intercept public requests. A failed preflight or denied origin can still look like a network error. Check Inbox before retrying, and report the method, origin, status and request ID without private answers.

@@ -38,8 +38,8 @@ Cloudflare hosts the [deployment screen](https://developers.cloudflare.com/worke
 
 ## Create your workspace
 
-1. Open the deployed site. Enter your name, email and the same **Owner setup password** you chose during deployment. Select **Create workspace**.
-2. Sign in from another browser to confirm your email and password work. Formnyx now uses the account password hash and rejects all further setup attempts.
+1. Open the deployed site. Enter only the **Owner setup password** you chose during deployment. Select **Create workspace**.
+2. Sign in from another browser to confirm your password works. Save a recovery code from Account in a private password manager. Existing email accounts and invited members still use email sign-in. New password-only owners use an internal identifier, `owner@formnyx.invalid`, which cannot receive mail. Configure notification recipients separately. Formnyx now uses the account password hash and rejects all further setup attempts.
 3. Remove only **OWNER_SETUP_PASSWORD** from the Worker's **Settings → Variables and Secrets** and deploy the change. Cloudflare retains this separate copy until removed, even if you change your account password. Keep all other Worker secrets. Removing the setup secret after signup does not affect sign-in.
 
 Forgot the password before signup? Replace **OWNER_SETUP_PASSWORD** with a new secret in the Worker settings and deploy the change. After signup, use account recovery instead. Never put a password in Git or in a plain-text variable.

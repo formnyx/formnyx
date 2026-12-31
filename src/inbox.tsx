@@ -545,11 +545,23 @@ export function Inbox({
         ) : (
           <div className="empty">
             <Mail />
-            <h3>{loading ? "Loading…" : "No responses here"}</h3>
+            <h3>
+              {loading
+                ? "Loading…"
+                : err
+                  ? "Could not load responses"
+                  : search
+                    ? "No matching answers"
+                    : "No responses here"}
+            </h3>
             <p>
-              {view === "test"
-                ? "Use the Test tab in Studio to send a response."
-                : "Responses from your forms will appear here."}
+              {err
+                ? "Check the error above and try again."
+                : search
+                  ? "Try a shorter phrase or a wider date range. Search matches answer values only."
+                  : view === "test"
+                    ? "Use the Test tab in Studio to send a response."
+                    : "Responses from your forms will appear here."}
             </p>
           </div>
         )}
@@ -593,6 +605,7 @@ export function Inbox({
 
 function Answer({ value, depth = 0 }: { value: unknown; depth?: number }) {
   if (value === null || value === "") return <small>Empty</small>;
+  if (typeof value === "boolean") return <p>{value ? "Yes" : "No"}</p>;
   if (typeof value !== "object") return <p>{String(value)}</p>;
   if (depth >= 4) return <p>{JSON.stringify(value)}</p>;
   if (!Object.keys(value).length) return <small>Empty</small>;
@@ -641,6 +654,22 @@ function Drawer({
   close: () => void;
   refresh: () => void;
 }) {
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let active = true;
+    api<{ labels: Record<string, string> }>(
+      "/submissions/" + initial.id + "/labels",
+    )
+      .then((r) => {
+        if (active) setLabels(r.labels);
+      })
+      .catch(() => {
+        if (active) setLabels({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [initial.id]);
   const [selected, setSelected] = useState(initial),
     [notes, update] = useState<Note[]>([]),
     [tick, reload] = useState(0),
@@ -735,10 +764,16 @@ function Drawer({
       {assist && staff && !selected.deleted && <Assist entry={selected} />}
       {Object.entries(selected.payload).map(([k, v]) => (
         <div className="answer" key={k}>
-          <small>{k}</small>
+          <small>{Object.hasOwn(labels, k) ? labels[k] : k}</small>
           <Answer value={v} />
         </div>
       ))}
+      <details>
+        <summary>Raw answers</summary>
+        <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          {JSON.stringify(selected.payload, null, 2)}
+        </pre>
+      </details>
       {staff && !selected.deleted && (
         <div className="stack">
           <div className="row">

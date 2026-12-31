@@ -1,5 +1,13 @@
 # Verification record
 
+## 31 December 2026 · Owner setup, draft generation and form receipts
+
+Local Chrome with disposable D1 tested both private-link and password-only setup, rejection, login, team sign-in selection, recovery, password change, fresh confirmation, session revocation and mobile accessibility. In the first password run, a test compared arbitrary rows from a two-session table. The rerun selects the initial session and checks that same ID after an incorrect password.
+
+Chrome exercised image re-encoding and preview with intercepted model output. A separate local Worker integration exercised generation with a mock AI binding, disabled consent, malformed image, malformed output, budget exhaustion, viewer denial, configuration filtering, draft creation, actual publishing, hosted HTML and a cross-origin POST. Chrome covered multipart, URL-encoded, JSON, preflight, blocked origin, concurrent retries and duplicate receipt checks. The original external error has no captured request ID or status. We cannot identify its cause from these results.
+
+A clean checkout of the staged application passed npm ci, setup with 13 local migrations, production build and Worker dry run (431.58 KiB gzip). 54 Node checks passed on the final sources. The local verification run also passed 14 Python cases and the site checks at five widths. No live changes or AI inference. See [open pilot checks](../todo.md).
+
 ## 31 December 2026 · Local candidate follow-up
 
 Exported the staged tree to a new folder with git checkout-index. npm ci, npm run setup and all 13 local migrations succeeded. The build and Worker dry run produced 429.62 KiB compressed. Public site checks passed at five widths. npm run verify exited 0 with both Chrome setup modes, including project permissions, iframe integration, account recovery and host rollback. The clean run included 53 Node and 13 Python tests. After adding further test assertions and a populated export test, separate final runs passed 53 Node tests and 14 Python tests with age 1.4.0. All provider and identity fixtures are synthetic.

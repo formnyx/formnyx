@@ -46,3 +46,23 @@ test("Unsupported or malformed templates cannot be imported", () => {
     }),
   );
 });
+
+test("normalize pasted origins without silently removing access restrictions", () => {
+  const config = Object.values(templates)[0];
+  const parse = (...origins) => schema.parse({ ...config, origins }).origins;
+  assert.deepEqual(
+    parse(" https://WWW.Example.org:443/ ", "", "https://www.example.org"),
+    ["https://www.example.org"],
+  );
+  assert.deepEqual(parse("https://[::1]:9443"), ["https://[::1]:9443"]);
+  assert.deepEqual(parse(), []);
+  for (const value of [
+    " ",
+    "https://*.example.org",
+    "http://example.org",
+    "https://example.org/page",
+    "https://example.org?token=demo",
+    "https://user@example.org",
+  ])
+    assert.throws(() => parse(value));
+});

@@ -121,10 +121,10 @@ export function parse(b: Uint8Array) {
     throw new Problem(400, "MALFORMED_REQUEST");
   }
 }
-export async function body(c: C) {
+export async function body(c: C, limit = 65536) {
   if (c.req.header("content-type")?.split(";")[0] !== "application/json")
     throw new Problem(415, "UNSUPPORTED_MEDIA_TYPE");
-  const v = parse(await read(c.req.raw));
+  const v = parse(await read(c.req.raw, limit));
   if (!v || typeof v !== "object" || Array.isArray(v))
     throw new Problem(422, "VALIDATION_FAILED");
   return v;

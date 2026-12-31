@@ -373,10 +373,12 @@ api.post("/forms/:id/:action", async (c) => {
   changed(
     await sql(
       c,
-      `UPDATE forms SET status=?,rev=rev+1 WHERE id=? AND status=? AND rev=? AND ${manager("forms.project")}`,
+      `UPDATE forms SET status=CASE WHEN ?='paused' AND version IS NULL THEN 'draft' ELSE ? END,rev=rev+1 WHERE id=? AND (status=? OR (?='archive' AND status IN ('draft','paused'))) AND rev=? AND ${manager("forms.project")}`,
+      to,
       to,
       c.req.param("id"),
       from,
+      action,
       rev,
       who(c),
     ).run(),
@@ -429,7 +431,9 @@ async function inbox(c: C, download = false) {
     }
   }
   if (q.q) {
-    clauses.push("s.created>=? AND instr(lower(s.payload),lower(?))>0");
+    clauses.push(
+      "s.created>=? AND EXISTS(SELECT 1 FROM json_tree(s.payload) j WHERE j.atom IS NOT NULL AND instr(lower(CASE j.type WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' ELSE CAST(j.atom AS TEXT) END),lower(?))>0)",
+    );
     const days = z.enum(["30", "90", "365"]).parse(q.days || "30");
     values.push(
       Date.now() - Number(days) * 86400000,
@@ -586,6 +590,31 @@ async function checkWrite(
     );
   changed(result);
 }
+// Project only answered field labels. Never expose rules or the manager-only form config.
+api.get("/submissions/:id/labels", async (c) => {
+  const row = await sql(
+    c,
+    `SELECT v.config,s.payload FROM submissions s JOIN versions v ON v.form=s.form AND v.id=s.version
+    WHERE s.id=? AND ((s.deleted IS NULL AND s.test=0 AND ${allowed("s.project", all)})
+    OR (s.deleted IS NULL AND s.test=1 AND ${allowed("s.project", staff)})
+    OR (s.deleted IS NOT NULL AND s.purge_after>? AND ${manager("s.project")}))`,
+    c.req.param("id"),
+    who(c),
+    who(c),
+    Date.now(),
+    who(c),
+  ).first<{ config: string; payload: string }>();
+  if (!row) throw new Problem(404, "NOT_FOUND");
+  const { fields } = JSON.parse(row.config) as Config;
+  const answers = JSON.parse(row.payload);
+  return c.json({
+    labels: Object.fromEntries(
+      (fields ?? [])
+        .filter((f) => Object.hasOwn(answers, f.key))
+        .map((f) => [f.key, f.label]),
+    ),
+  });
+});
 api.get("/submissions/:id/notes", async (c) => {
   const membership = await sql(
     c,

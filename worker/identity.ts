@@ -99,6 +99,7 @@ async function validOwnerProof(c: C, proof: string) {
     )
   );
 }
+const localOwner = "owner@formnyx.invalid";
 const login = z
   .object({
     email: z.email().max(254),
@@ -309,6 +310,7 @@ api.use("*", async (c, next) => {
   }
   if (
     c.req.path.includes("/auth/") ||
+    c.req.path.endsWith("/account/confirm") ||
     c.req.path.endsWith("/account/password") ||
     c.req.path.endsWith("/setup/claim") ||
     c.req.path.endsWith("/setup/verify") ||
@@ -318,9 +320,11 @@ api.use("*", async (c, next) => {
       key:
         (c.req.path.endsWith("/invitations/preview")
           ? "invite-preview:"
-          : c.req.path.endsWith("/account/password")
-            ? "password-change:"
-            : "") +
+          : c.req.path.endsWith("/account/confirm")
+            ? "confirm:"
+            : c.req.path.endsWith("/account/password")
+              ? "password-change:"
+              : "") +
         row.instance +
         ":" +
         (c.req.header("cf-connecting-ip") || "local"),
@@ -368,6 +372,16 @@ api.get("/setup/status", async (c) => {
         password.trim().length < 12 || password.length > 128,
     });
   }
+  if (
+    claimed &&
+    (await sql(
+      c,
+      "SELECT 1 FROM user WHERE id=? AND email=?",
+      c.get("owner"),
+      localOwner,
+    ).first())
+  )
+    return c.json({ ...status, passwordOnly: true });
   if (!ownerCode) return c.json(status);
   await issueOwnerCode(c);
   const verified = await validOwnerProof(c, getCookie(c, cookieName(c)) || "");
@@ -380,7 +394,12 @@ api.get("/setup/status", async (c) => {
   return c.json({ ...status, verified, studio });
 });
 api.post("/setup/claim", async (c) => {
-  const data = login.parse(await body(c));
+  const input = await body(c);
+  const data = login.parse(
+    c.env.OWNER_SETUP_PASSWORD !== undefined
+      ? { email: localOwner, ...input }
+      : input,
+  );
   const proof =
     data.proof ??
     (c.env.FORMNYX_SETUP_KEY ? getCookie(c, cookieName(c)) : undefined);
@@ -486,7 +505,7 @@ api.post("/setup/claim", async (c) => {
   return c.json({ claimed: true }, 201);
 });
 api.post("/auth/login", async (c) => {
-  const data = login.parse(await body(c));
+  const data = login.parse({ email: localOwner, ...(await body(c)) });
   const res = await (
     await auth(c)
   ).api.signInEmail({
@@ -494,7 +513,14 @@ api.post("/auth/login", async (c) => {
     asResponse: true,
     headers: c.req.raw.headers,
   });
-  if (!res.ok) throw new Problem(401, "INVALID_CREDENTIALS");
+  if (!res.ok)
+    throw new Problem(
+      401,
+      "INVALID_CREDENTIALS",
+      data.email === localOwner
+        ? "Check your owner password or use Forgot password with your recovery code."
+        : undefined,
+    );
   for (const cookie of res.headers.getSetCookie())
     c.header("Set-Cookie", cookie, { append: true });
   return c.json({ ok: true });
@@ -523,6 +549,8 @@ api.post("/invitations/preview", async (c) => {
 });
 api.post("/auth/join", async (c) => {
   const data = login.parse(await body(c));
+  if (data.email.toLowerCase() === localOwner)
+    throw new Problem(422, "VALIDATION_FAILED", "Use your own email address.");
   const d = await hash(data.proof || "");
   const inv = await sql(
     c,
@@ -564,12 +592,14 @@ api.post("/auth/join", async (c) => {
 api.post("/auth/recover", async (c) => {
   const { email, password, proof } = login
     .required({ proof: true })
-    .parse(await body(c));
+    .parse({ email: localOwner, ...(await body(c)) });
   const digest = await hash(proof);
   const invalid = new Problem(
     403,
     "INVALID_RECOVERY_CODE",
-    "Check your email and recovery code. Each code can be used only once.",
+    email === localOwner
+      ? "Check your recovery code. Each code can be used only once."
+      : "Check your email and recovery code. Each code can be used only once.",
   );
   const person = await sql(
     c,
@@ -631,6 +661,58 @@ api.use("*", async (c, next) => {
   c.set("user", session.user.id);
   c.set("fresh", Date.now() - session.session.createdAt.getTime() < 600000);
   await next();
+});
+api.post("/account/confirm", async (c) => {
+  const { password } = z
+    .object({ password: z.string().min(1).max(128) })
+    .strict()
+    .parse(await body(c));
+  const user = c.get("user"),
+    previous = c.get("sessionId");
+  const owner = await sql(c, "SELECT email FROM user WHERE id=?", user).first<{
+    email: string;
+  }>();
+  if (!owner) throw new Problem(401, "SIGN_IN_REQUIRED");
+  // Always resolve the identity from the current session. A new login alone
+  // cannot authorize continuation if the original session was revoked meanwhile.
+  const result = await (
+    await auth(c)
+  ).api.signInEmail({
+    body: { email: owner.email, password },
+    headers: c.req.raw.headers,
+    asResponse: true,
+  });
+  if (!result.ok)
+    throw new Problem(
+      401,
+      "INVALID_CREDENTIALS",
+      "Check your password and try again.",
+    );
+  const issued = z
+    .object({ token: z.string().min(1), user: z.object({ id: z.string() }) })
+    .parse(await result.json());
+  const rotated = await sql(
+    c,
+    `DELETE FROM session WHERE id=? AND userId=? AND userId=?
+     AND EXISTS(SELECT 1 FROM session AS replacement WHERE replacement.token=? AND replacement.userId=? AND replacement.id!=?)`,
+    previous,
+    user,
+    issued.user.id,
+    issued.token,
+    user,
+    previous,
+  ).run();
+  if (rotated.meta.changes !== 1) {
+    await sql(c, "DELETE FROM session WHERE token=?", issued.token).run();
+    throw new Problem(
+      401,
+      "SIGN_IN_REQUIRED",
+      "Your session ended. Sign in again.",
+    );
+  }
+  for (const cookie of result.headers.getSetCookie())
+    c.header("Set-Cookie", cookie, { append: true });
+  return c.json({ ok: true });
 });
 api.get("/account", async (c) => {
   const row = await sql(

@@ -3,18 +3,51 @@ import { Code2, FileText, Upload, X, ArrowRight, Search } from "lucide-react";
 import { templates, importBlueprint } from "../shared/templates";
 import { schema, type Config } from "../shared/form";
 import "./gallery.css";
+import { Sparkles } from "lucide-react";
+import { api, message } from "./client";
+
+async function reference(file: File) {
+  if (
+    !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+    file.size > 4 * 1024 * 1024
+  )
+    throw Error("Use a PNG, JPEG or WebP under 4 MB.");
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+    if (!data || data.length > 350000)
+      throw Error("Crop your reference to the form and try again.");
+    return data;
+  } finally {
+    bitmap.close();
+  }
+}
 
 export default function Gallery({
+  root,
   busy,
   error,
   close,
   create,
 }: {
+  root: string;
   busy: boolean;
   error: string;
   close: () => void;
   create: (form: Config) => void;
 }) {
+  const [prompt, describe] = useState(""),
+    [image, attach] = useState<string>(),
+    [pending, wait] = useState(""),
+    [generated, mark] = useState(false);
   const [query, search] = useState(""),
     [preview, inspect] = useState<Config>(),
     [issue, fail] = useState("");
@@ -45,7 +78,98 @@ export default function Gallery({
         Connect an existing site or start with a template. Only you and your
         team can see a draft.
       </p>
-      <div className="toolbar">
+      <details hidden={!!preview} className="generator">
+        <summary>
+          <Sparkles size={18} /> Build with AI
+        </summary>
+        <form
+          className="stack"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (pending || !prompt.trim()) return;
+            wait("Designing your form…");
+            fail("");
+            try {
+              const draft = await api(root + "/generate-form", "POST", {
+                prompt,
+                image,
+                consent: true,
+              });
+              inspect(schema.parse(draft));
+              mark(true);
+            } catch (e) {
+              fail(message(e));
+            } finally {
+              wait("");
+            }
+          }}
+        >
+          <label>
+            Describe your form
+            <textarea
+              required
+              maxLength={1500}
+              rows={3}
+              disabled={!!pending}
+              value={prompt}
+              onChange={(e) => describe(e.target.value)}
+              placeholder="A dark workshop registration page with name, email and a choice of morning or evening sessions."
+            />
+          </label>
+          <div className="row">
+            {image ? (
+              <>
+                <img
+                  alt="Form reference"
+                  src={"data:image/jpeg;base64," + image}
+                />
+                <button
+                  type="button"
+                  disabled={!!pending}
+                  onClick={() => attach(undefined)}
+                >
+                  Remove image
+                </button>
+              </>
+            ) : (
+              <label className="import-template">
+                <Upload /> Add reference image
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={!!pending}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    wait("Preparing image…");
+                    fail("");
+                    try {
+                      attach(await reference(file));
+                    } catch (e) {
+                      fail(message(e));
+                    } finally {
+                      wait("");
+                    }
+                  }}
+                />
+              </label>
+            )}
+            <button
+              className="primary"
+              disabled={busy || !!pending || !prompt.trim()}
+            >
+              {pending || "Generate preview"}
+            </button>
+          </div>
+          <small>
+            Generate sends your prompt and optional image to Cloudflare Workers
+            AI. Remove private details first. Review the draft before publishing
+            your page and POST endpoint.
+          </small>
+        </form>
+      </details>
+      <div className="toolbar" hidden={!!preview || !!pending}>
         <div className="search">
           <Search />
           <input
@@ -70,6 +194,7 @@ export default function Gallery({
               fail("");
               try {
                 if (file.size > 131072) throw Error();
+                mark(false);
                 inspect(importBlueprint(JSON.parse(await file.text())));
               } catch {
                 fail(
@@ -116,13 +241,13 @@ export default function Gallery({
               className="primary"
               onClick={() => create(preview)}
             >
-              Import as draft
+              {generated ? "Open draft in Studio" : "Import as draft"}
             </button>
           </div>
         </section>
       ) : (
         <>
-          <div className="template-list">
+          <div className="template-list" inert={!!pending}>
             {results.map(([title, d]) => (
               <button
                 key={title}

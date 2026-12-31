@@ -71,20 +71,44 @@ export const schema = z
     submit: z.string().trim().min(1).max(50),
     theme: z.enum(["light", "dark", "system"]),
     origins: z
-      .array(
-        z
-          .string()
-          .max(250)
-          .refine((x) => {
-            try {
-              const u = new URL(x);
-              return u.origin === x && u.protocol === "https:";
-            } catch {
-              return false;
+      .array(z.string().trim().max(250))
+      .max(20)
+      .transform((lines, ctx) => {
+        const origins = new Set<string>();
+        for (const line of lines) {
+          if (!line) continue;
+          try {
+            // Keep canonical HTTPS origins (including existing IPv6 entries).
+            const url = new URL(line);
+            if (
+              url.protocol === "https:" &&
+              !line.includes("*") &&
+              (url.origin === line ||
+                /^https:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]+)?\/?$/i.test(
+                  line,
+                ))
+            ) {
+              origins.add(url.origin);
+              continue;
             }
-          }),
-      )
-      .max(20),
+          } catch {}
+          ctx.addIssue({
+            code: "custom",
+            message:
+              "Use an HTTPS origin like https://www.example.com without a page path, query or wildcard.",
+          });
+          return z.NEVER;
+        }
+        if (lines.length && !origins.size) {
+          ctx.addIssue({
+            code: "custom",
+            message:
+              "Enter a valid HTTPS origin or clear the box completely to allow all origins.",
+          });
+          return z.NEVER;
+        }
+        return [...origins];
+      }),
     rules: z.array(rule).max(20).optional(),
     autoAssign: z.string().max(128).nullable(),
   })

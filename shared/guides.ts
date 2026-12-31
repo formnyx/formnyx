@@ -29,7 +29,7 @@ export const guides = {
   ],
   ai: [
     "AI Studio",
-    "With Workers AI enabled, staff can review and send an excerpt from Inbox. Suggestions need human review.",
+    "With Workers AI enabled, owners and managers can generate a draft from a prompt and optional screenshot in New form. Staff can send an excerpt from Inbox. Review suggestions before using them.",
   ],
   push: [
     "Browser push",

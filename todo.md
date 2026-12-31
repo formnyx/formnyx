@@ -2,6 +2,12 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## Form creation and setup
+
+- [ ] On an isolated deployment confirm password-only owner setup, secret removal, recovery and team email sign-in. Verify a previous email-based owner after upgrade.
+- [ ] With explicit account authorization and accepted vision terms, run a text request and a synthetic screenshot through Workers AI. Check JSON quality, time, CPU, quota cost, budget exhaustion and disabled binding behavior. Publish an edited draft, verify its page and POST endpoint, and confirm one stored receipt on retry.
+- [ ] Recheck the reported browser error with the original site origin, method, status and redacted request ID. Verify both allowed and denied origins after publishing.
+
 ## Cloudflare pilots
 
 - [x] Run local synthetic tests and the [capacity model](verification/evidence.md) on schema 13.

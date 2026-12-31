@@ -1,3 +1,4 @@
+import { submissionExample } from "../shared/integration";
 import { blueprint } from "../shared/templates";
 import { Button } from "@astryxdesign/core/Button";
 import {
@@ -483,6 +484,7 @@ export default function Studio({
                 Allowed HTTPS origins for submissions, one per line
                 <textarea
                   placeholder="All origins"
+                  aria-describedby="origin-help"
                   value={d.origins.join("\n")}
                   onChange={(e) =>
                     update({
@@ -491,6 +493,13 @@ export default function Studio({
                   }
                 />
               </label>
+              <small id="origin-help">
+                Use the site sending the form, for example
+                https://www.example.com. Include each subdomain or tester
+                separately, without page paths. A blocked origin can appear as a
+                network error. Clear the list only for public submissions from
+                any site. Publish to apply.
+              </small>
               <label>
                 Auto-assign responses
                 <select
@@ -599,7 +608,27 @@ export default function Studio({
                 content before sharing. Responses, allowed origins and team
                 assignments are excluded.
               </small>
-              {!form.live ? (
+              <button
+                disabled={dirty || busy || conflict}
+                onClick={() => {
+                  const archived = form.status === "archived";
+                  if (
+                    confirm(
+                      archived
+                        ? form.live
+                          ? "Restore to paused state? Resume collection separately."
+                          : "Restore this unpublished draft?"
+                        : "Archive this form? Collection stops and existing responses stay in Inbox.",
+                    )
+                  )
+                    action(archived ? "unarchive" : "archive");
+                }}
+              >
+                {form.status === "archived" ? "Restore form" : "Archive form"}
+              </button>
+              {form.status === "archived" ? (
+                <p>Archived. Restore this form before sharing it again.</p>
+              ) : !form.live ? (
                 <p>Publish your form to start collecting responses.</p>
               ) : (
                 <>
@@ -612,7 +641,7 @@ export default function Studio({
                   </small>
                   <CopyRow
                     label="JavaScript submission"
-                    value={`async function submitForm(form) { const response = await fetch("${link(form)}", { method: "POST", credentials: "omit", headers: { Accept: "application/json" }, body: new FormData(form) }); const result = await response.json(); if (!response.ok) throw new Error(result.error?.message || "Submission failed"); return result; }`}
+                    value={submissionExample(link(form))}
                   />
                   <CopyRow
                     label="HTML form tag"
@@ -647,27 +676,6 @@ export default function Studio({
                       }
                     >
                       {form.status === "active" ? "Pause" : "Resume"} collection
-                    </button>
-                  )}
-                  {["active", "archived"].includes(form.status) && (
-                    <button
-                      disabled={dirty || busy}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            form.status === "active"
-                              ? "Archive and stop collecting responses?"
-                              : "Restore to paused state?",
-                          )
-                        )
-                          action(
-                            form.status === "active" ? "archive" : "unarchive",
-                          );
-                      }}
-                    >
-                      {form.status === "active"
-                        ? "Archive form"
-                        : "Unarchive form"}
                     </button>
                   )}
                 </>

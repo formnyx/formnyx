@@ -15,6 +15,7 @@ import {
   Search,
 } from "lucide-react";
 import { Notifications } from "./notifications";
+import { ConfirmSession } from "./confirm-session";
 import { Account } from "./account";
 import { Vault } from "./vault";
 import { lazy, Suspense, useState, useEffect } from "react";
@@ -366,6 +367,7 @@ function Dashboard({
             <ArrowUpRight />
           </a>
         </div>
+        {!me.access && <ConfirmSession email={me.email} />}
         <div className="screen" key={tab}>
           <header>
             <div className="grow">
@@ -817,6 +819,8 @@ function Dashboard({
       {create && (
         <Suspense fallback={<p role="status">Loading templates…</p>}>
           <Gallery
+            key={root}
+            root={root}
             busy={busy}
             error={err}
             close={() => choose(false)}

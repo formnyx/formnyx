@@ -25,7 +25,10 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
         bind,
         first: async () => q.get(...args),
         all: async () => ({ results: q.all(...args) }),
-        run: async () => ({ meta: q.run(...args) }),
+        run: async () =>
+          /^\s*SELECT/i.test(text)
+            ? { results: q.all(...args) }
+            : { meta: q.run(...args) },
       });
       return bind();
     },
@@ -132,6 +135,7 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   env.FORMNYX_ACCESS = originalPolicy;
   const p = me.projects[0].id;
   assert.equal((await req("/auth/login", {})).status, 403);
+  assert.equal((await req("/account/confirm", {})).status, 403);
   assert.equal((await req("/me", null, {})).status, 403);
   const cfg = {
     name: "Contact",
@@ -193,6 +197,81 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   assert.equal((await post("token", "%PDF-hello")).status, 200);
   assert.equal((await post("token", "%PDF-other")).status, 409);
   assert.equal(files.size, 1);
+  const labels = "/submissions/" + id + "/labels";
+  db.prepare("INSERT INTO versions VALUES ('v2','f',?,1)").run(
+    JSON.stringify({
+      ...cfg,
+      fields: [{ ...cfg.fields[0], label: "Renamed" }],
+    }),
+  );
+  db.exec("UPDATE forms SET version='v2'");
+  assert.deepEqual(await (await req(labels)).json(), {
+    labels: { name: "Name" },
+  });
+  const lookup = async (q) =>
+    (
+      await (
+        await req("/projects/" + p + "/submissions?q=" + encodeURIComponent(q))
+      ).json()
+    ).items;
+  assert.equal((await lookup("name")).length, 0);
+  assert.equal((await lookup("EXAMPLE")).length, 1);
+  const extra = crypto.randomUUID();
+  db.prepare(
+    "INSERT INTO submissions(id,project,form,version,test,payload,created) VALUES (?,?,'f','v',0,?,?)",
+  ).run(
+    extra,
+    p,
+    JSON.stringify({
+      custom: { hiddenKey: ['Café "yes"', "世界", "हैलो", "<img>"], ok: true },
+    }),
+    Date.now(),
+  );
+  for (const term of ['Café "yes"', "世界", "हैलो", "<img>", "true"])
+    assert.equal((await lookup(term))[0].id, extra);
+  assert.equal((await lookup("hiddenKey")).length, 0);
+  db.prepare("UPDATE submissions SET deleted=?,purge_after=? WHERE id=?").run(
+    Date.now(),
+    Date.now() + 10000,
+    extra,
+  );
+  assert.equal((await lookup("世界")).length, 0);
+  db.prepare("DELETE FROM submissions WHERE id=?").run(extra);
+  const transition = async (action, rev, f = "f") =>
+    app.request(
+      origin + "/api/v1/forms/" + f + "/" + action,
+      { method: "POST", headers: { origin, "If-Match": '"' + rev + '"' } },
+      env,
+      ctx,
+    );
+  assert.equal((await transition("pause", 1)).status, 200);
+  assert.equal((await transition("archive", 1)).status, 409);
+  assert.equal((await transition("archive", 2)).status, 200);
+  assert.equal(
+    (await app.request(origin + "/s/" + form, {}, env, ctx)).status,
+    404,
+  );
+  assert.equal((await transition("resume", 3)).status, 409);
+  assert.equal((await transition("unarchive", 3)).status, 200);
+  assert.equal(
+    db.prepare("SELECT status FROM forms WHERE id='f'").get().status,
+    "paused",
+  );
+  assert.equal((await transition("resume", 4)).status, 200);
+  assert.equal((await transition("archive", 5)).status, 200);
+  assert.equal(
+    db.prepare("SELECT public FROM forms WHERE id='f'").get().public,
+    form,
+  );
+  db.prepare(
+    "INSERT INTO forms(id,project,public,name,draft,created) VALUES ('draft',?,'draftKey','Draft','{}',0)",
+  ).run(p);
+  assert.equal((await transition("archive", 1, "draft")).status, 200);
+  assert.equal((await transition("unarchive", 2, "draft")).status, 200);
+  assert.equal(
+    db.prepare("SELECT status FROM forms WHERE id='draft'").get().status,
+    "draft",
+  );
   const file = "/submissions/" + id + "/file";
   assert.equal((await req(file)).status, 423);
   const scanner = env.FILE_SCANNER;
@@ -237,6 +316,84 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   assert.equal((await req(ai, params)).status, 503);
   assert.deepEqual(stored(), before);
   assert.equal((await req(ai, params)).status, 429);
+  const generate = "/projects/" + p + "/generate-form",
+    input = { prompt: "Make a contact page", consent: true };
+  assert.equal((await req(generate, input)).status, 429);
+  env.AI_DAILY_REQUESTS = "10";
+  assert.equal(
+    (await req(generate, { ...input, image: "abcdefgh" })).status,
+    422,
+  );
+  assert.equal((await req(generate, { ...input, consent: false })).status, 422);
+  assert.equal((await req(generate, input)).status, 422);
+  let modelInput;
+  env.AI.run = async (_, options) => {
+    modelInput = options;
+    return {
+      response: JSON.stringify({
+        ...cfg,
+        origins: ["https://example.org"],
+        rules: [{}],
+        autoAssign: "other",
+      }),
+    };
+  };
+  const generated = await (await req(generate, input)).json();
+  assert.ok(modelInput.messages);
+  assert.equal(generated.embed, false);
+  assert.deepEqual(generated.origins, []);
+  assert.equal(generated.autoAssign, null);
+  assert.equal(generated.rules, undefined);
+  const bytes = [255, 216, 255, 0, 255, 217];
+  assert.equal(
+    (
+      await req(generate, {
+        ...input,
+        image: Buffer.from(bytes).toString("base64"),
+      })
+    ).status,
+    200,
+  );
+  assert.deepEqual(modelInput.image, bytes);
+  const created = await req("/projects/" + p + "/forms", generated);
+  assert.equal(created.status, 201);
+  const draft = db
+    .prepare("SELECT * FROM forms WHERE id=?")
+    .get((await created.json()).id);
+  assert.equal(draft.version, null);
+  const publish = await app.request(
+    origin + "/api/v1/forms/" + draft.id + "/publish",
+    {
+      method: "POST",
+      headers: { origin, "If-Match": JSON.stringify(String(draft.rev)) },
+    },
+    env,
+    ctx,
+  );
+  assert.equal(publish.status, 200);
+  assert.equal(
+    (await app.request(origin + "/s/" + draft.public, {}, env, ctx)).status,
+    200,
+  );
+  const send = async (target) =>
+    app.request(
+      origin + "/f/" + target,
+      {
+        method: "POST",
+        headers: {
+          origin: "https://external.example",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name: "Synthetic" }),
+      },
+      env,
+      ctx,
+    );
+  const saved = await send(draft.public);
+  assert.ok(saved.ok, await saved.text());
+  const missing = await send("missing");
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("Access-Control-Allow-Origin"), "*");
   const cleanScan = scanner.fetch;
   scanner.fetch = async (...args) => {
     db.exec("UPDATE members SET role='viewer'");
@@ -245,7 +402,8 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   assert.equal((await req(file)).status, 404);
   assert.equal((await req(file)).status, 404);
   assert.equal((await req(ai, params)).status, 404);
-  assert.equal(prompts, 6);
+  assert.equal((await req(generate, input)).status, 404);
+  assert.equal(prompts, 7);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM file_cleanup").get().n, 0);
   db.prepare("DELETE FROM submissions WHERE id=?").run(id);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM file_cleanup").get().n, 1);

@@ -82,6 +82,12 @@ export async function api<T = unknown>(
       "SETUP_UNAVAILABLE",
     );
   const response = await res.json().catch(() => null);
+  if (
+    res.status === 403 &&
+    (response as { error?: { code?: string } } | null)?.error?.code ===
+      "SIGN_IN_AGAIN"
+  )
+    window.dispatchEvent(new Event("formnyx-confirm-session"));
   if (!res.ok || !response)
     throw new ApiError(
       (response as { error?: { message: string } })?.error?.message ||

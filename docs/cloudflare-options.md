@@ -81,3 +81,9 @@ Backup verifies each object's checksum and decrypts the archive before publishin
 ## Launch evidence
 
 Test real event subscriptions, verified recipients, redirects and native Access context, Turnstile across embed hosts, R2 lifecycle, inbound routing and provider quotas on a separately authorized sandbox. Local fixtures cannot prove those outcomes. Review [release checks](../todo.md).
+
+## Build a form with AI
+
+In New form, open Build with AI. Owners and managers can describe a page and optionally attach a PNG, JPEG or WebP (up to 4 MiB). Remove private details. The browser resizes the image to at most 1024 pixels per side and re-encodes a JPEG before sending. Crop dense screenshots if needed. Formnyx does not save the prompt or reference. Workers AI processes them when you choose Generate preview. Requests share the installation's AI_DAILY_REQUESTS budget with inbox suggestions, including failed inference. No AI binding is needed for templates or manual editing.
+
+For text use the AI binding and budget above. For image input the account operator must first review and accept the [vision model terms following Cloudflare's instructions](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/). Formnyx never accepts terms for you. Test with synthetic data. Inspect field names, choices, required flags, privacy and copy. A suggestion uses native controls and themes, not a pixel replica. Open the draft in Studio, edit it and publish to obtain the hosted page and POST URL. No custom model code, routing rules or notification destinations are imported.
