@@ -96,6 +96,7 @@ api.get(base, async (c) => {
           return {
             ...item,
             provider: config.provider,
+            answers: config.answers === true,
             ...(config.provider === "native" && !nativeAllowed(c.env, config)
               ? { unavailable: true }
               : {}),
@@ -124,7 +125,11 @@ api.post(base, async (c) => {
   const parsed = z
     .discriminatedUnion("channel", [
       z
-        .object({ channel: z.literal("email"), config: emailConfig.optional() })
+        .object({
+          channel: z.literal("email"),
+          answers: z.boolean().optional(),
+          config: emailConfig.optional(),
+        })
         .strict(),
       z.object({ channel: z.literal("slack"), url: hook }).strict(),
     ])
@@ -156,7 +161,18 @@ api.post(base, async (c) => {
     d,
     data.channel === "slack"
       ? data.url
-      : JSON.stringify(data.config ?? [c.env.EMAIL_FROM, c.env.EMAIL_TO]),
+      : JSON.stringify(
+          data.config
+            ? {
+                ...data.config,
+                answers: data.answers ?? data.config.answers ?? true,
+              }
+            : [
+                c.env.EMAIL_FROM,
+                c.env.EMAIL_TO,
+                ...(data.answers === false ? [] : [true]),
+              ],
+        ),
   );
   const [r] = await c.env.DB.batch([
     sql(
@@ -172,6 +188,47 @@ api.post(base, async (c) => {
   ]);
   changed(r);
   return c.json({ id: d.id }, 201);
+});
+api.post(base + "/:id/answers", async (c) => {
+  fresh(c);
+  const { answers } = z
+    .object({ answers: z.boolean() })
+    .strict()
+    .parse(await body(c));
+  const id = z.string().min(1).parse(c.req.param("id"));
+  const target = await sql(
+    c,
+    `SELECT id,project,channel,secret FROM destinations WHERE id=? AND project=? AND channel='email' AND state='active' AND ${owner("destinations.project")}`,
+    id,
+    ...scope(c),
+  ).first<Destination>();
+  if (!target) throw new Problem(404, "NOT_FOUND");
+  const instance = c.get("instance");
+  const plain = await unseal(c.env, instance, target);
+  const config = decodeEmail(c.env, plain);
+  const secret = await seal(
+    c.env.APP_MASTER_KEY,
+    instance,
+    target,
+    JSON.stringify(
+      Array.isArray(JSON.parse(plain))
+        ? [config.from, config.to, ...(answers ? [true] : [])]
+        : { ...config, answers },
+    ),
+  );
+  const [result] = await c.env.DB.batch([
+    sql(
+      c,
+      `UPDATE destinations SET secret=? WHERE id=? AND project=? AND ${owner("destinations.project")} AND secret=? AND state='active'`,
+      secret,
+      id,
+      ...scope(c),
+      target.secret,
+    ),
+    log(c, answers ? "email_answers_enabled" : "email_answers_disabled", id),
+  ]);
+  changed(result);
+  return c.json({ answers });
 });
 api.post(base + "/:id/test", async (c) => {
   fresh(c);

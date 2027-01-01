@@ -8,7 +8,13 @@ Formnyx sends notifications through Cloudflare Email. Each project has one email
 2. Open **Alerts** in Formnyx. Look for **Cloudflare Email binding detected**. The native Worker binding needs no API key.
 3. Keep the suggested sender. For a Worker at `contact.myteam.workers.dev`, use `alerts@myteam.workers.dev`. Use the account subdomain, omitting the Worker name. This works for verified destinations without a custom domain. If your site uses a custom URL, enter the account sender manually or use a domain configured for [Email Sending](https://developers.cloudflare.com/email-service/get-started/send-emails/).
 4. Enter the verified recipient and click **Save and send verification email**. Open **Verify your Formnyx email alerts**. Enter the eight-character code in Formnyx and choose **Verify and enable**. This separate step confirms mailbox access.
-5. Submit a live form in the same project. Check **Inbox** and the delivery history in **Alerts**. The message contains no submitted answers.
+5. Submit a live form in the same project. Check **Inbox** and the delivery history in **Alerts**. The subject includes the published form name and a short response reference. The body shows the project, UTC time and a sign-in protected link to the response.
+
+### Include submitted answers in emails
+
+New email connections include answers by default. For an existing connection the project owner can enable **Alerts → Include submitted answers in emails** without reconnecting. Confirm the verified mailbox is trusted to receive answers from every form in the project. The preference applies at send time, including queued alerts and manual retries. Previously delivered copies remain in the recipient's mailbox even after deletion in Formnyx.
+
+Answers use labels from the submitted version and keys for undeclared fields. Large responses are shortened with a notice and a link to the complete record. Internal notes and file contents stay in Formnyx. Verification codes, Slack alerts and weekly summaries never carry submitted answers.
 
 ## Existing installations
 

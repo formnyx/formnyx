@@ -1,3 +1,4 @@
+import { responseMail, type ResponseMail } from "./response-mail.ts";
 import { z } from "zod";
 export const hook = z
   .string()
@@ -86,6 +87,7 @@ export async function notify(
   code?: string,
   report?: (code: string) => void,
   receipt?: (messageId: string) => void,
+  submission?: ResponseMail,
 ): Promise<Outcome> {
   if (!available(env)[d.channel]) return "failed";
   const text = test
@@ -117,6 +119,10 @@ export async function notify(
         deliveryId,
         report,
         receipt,
+        false,
+        !test && submission
+          ? responseMail(submission, config.answers === true)
+          : undefined,
       );
     }
     if (!hook.safeParse(target).success) return "failed";

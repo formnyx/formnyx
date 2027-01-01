@@ -416,6 +416,10 @@ async function inbox(c: C, download = false) {
     clauses.push("EXISTS(SELECT 1 FROM json_each(s.tags) WHERE value=?)");
     values.push(q.tag);
   }
+  if (q.response) {
+    clauses.push("s.id=?");
+    values.push(q.response);
+  }
   if (q.form) {
     clauses.push("s.form=?");
     values.push(q.form);

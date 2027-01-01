@@ -1276,7 +1276,25 @@ try {
   assert.equal(history[0].state, "accepted");
   const messages = await simulatedMessages(3);
   assert.equal(messages.length, 3);
-  assert.ok(!messages.join("").includes(data.email));
+  const alert = messages.find((m) => m.includes(data.email));
+  assert.ok(alert?.includes(data.message));
+  assert.ok(alert.includes("response=" + history[0].submission));
+  const linked = await browser.newPage({
+    storageState: await page.context().storageState(),
+  });
+  await linked.goto(alert.match(/Open response: (\S+)/)[1]);
+  await expect(
+    linked
+      .locator("dialog[open]")
+      .getByText(data.email, { exact: true })
+      .first(),
+  ).toBeVisible();
+  await linked.close();
+  assert.equal(
+    (await request(mail + "/answers", { answers: false })).status(),
+    200,
+  );
+  assert.equal((await settings()).targets[0].answers, false);
   const deliveryDb = new DatabaseSync(resolve(dir, localDb));
   try {
     deliveryDb
@@ -1297,7 +1315,10 @@ try {
     request(retryUrl, review),
   ]);
   assert.deepEqual(replies.map((r) => r.status()).sort(), [200, 409]);
-  await simulatedMessages(4);
+  assert.equal(
+    (await simulatedMessages(4)).filter((m) => m.includes(data.email)).length,
+    1,
+  );
   const auditDb = new DatabaseSync(resolve(dir, localDb), { readOnly: true });
   try {
     assert.equal(

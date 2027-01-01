@@ -159,7 +159,31 @@ export function Inbox({
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
   }, [entries, selected, loading]);
+  const [linkError, setLinkError] = useState("");
   const path = "/projects/" + project.id;
+  useEffect(() => {
+    const url = new URL(location.href);
+    const id = url.searchParams.get("response");
+    if (!id || url.searchParams.get("project") !== project.id) return;
+    const request = new AbortController();
+    api<{ items: Entry[]; role?: string }>(
+      path + "/submissions?response=" + encodeURIComponent(id),
+      "GET",
+      undefined,
+      undefined,
+      request.signal,
+    )
+      .then((res) => {
+        if (request.signal.aborted) return;
+        const entry = res.items.find((item) => item.id === id);
+        if (entry && res.role === project.role) select(entry);
+        else setLinkError("Response unavailable. Check your project or Trash.");
+      })
+      .catch((e) => {
+        if (!request.signal.aborted) setLinkError(message(e));
+      });
+    return () => request.abort();
+  }, [project.id, project.role]);
   useEffect(() => {
     const request = new AbortController();
     let active = true;
@@ -456,6 +480,11 @@ export function Inbox({
       {err && (
         <p role="alert" className="error">
           {err}
+        </p>
+      )}
+      {linkError && (
+        <p role="alert" className="error">
+          {linkError} <button onClick={() => setLinkError("")}>Dismiss</button>
         </p>
       )}
       {!!checked.length && (

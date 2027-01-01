@@ -129,3 +129,93 @@ test("provider rejection, lost response, throttling and redirects have bounded o
   assert.equal(calls.length, 5);
   assert.ok(calls.every((c) => c.redirect === "manual"));
 });
+
+import { responseMail } from "../worker/response-mail.ts";
+const row = {
+  origin: "https://forms.example.org",
+  project: "p",
+  projectName: "Studio & Co",
+  submission: "db102837-0001",
+  created: 0,
+  config: JSON.stringify({
+    name: "Contact\r\nForm",
+    fields: [{ key: "note", label: "Message <detail>" }],
+  }),
+  payload: JSON.stringify({
+    note: "Hello <img src=x> & friends",
+    email: "visitor@example.org",
+    agreed: true,
+    count: 0,
+    _form_nonce: "hidden",
+  }),
+};
+test("response emails use the published labels, plain text and a single trusted link", () => {
+  const mail = responseMail(row, true);
+  assert.doesNotMatch(mail.subject, /[\r\n]/);
+  assert.match(mail.subject, /DB102837/);
+  assert.match(mail.html, /Message &lt;detail&gt;/);
+  assert.match(mail.html, /Hello &lt;img src=x&gt; &amp; friends/);
+  assert.doesNotMatch(mail.html, /<img|_form_nonce/);
+  assert.match(mail.text, /agreed\nYes/);
+  assert.match(mail.text, /count\n0/);
+  assert.match(mail.text, /visitor@example.org/);
+  assert.ok(
+    mail.html.includes(
+      'href="https://forms.example.org/app/inbox?project=p&amp;response=db102837-0001"',
+    ),
+  );
+  assert.doesNotMatch(
+    JSON.stringify(responseMail(row, false)),
+    /visitor@example|Hello|detail/,
+  );
+  assert.match(
+    responseMail(
+      { ...row, payload: JSON.stringify({ body: "x".repeat(50000) }) },
+      true,
+    ).text,
+    /shortened/,
+  );
+});
+
+test("existing connections stay summary-only until enabled and verification never includes answers", async (t) => {
+  const { calls, reply } = captures(t);
+  reply(
+    Response.json({
+      success: true,
+      result: { message_id: "ok", queued: [address.to] },
+    }),
+  );
+  for (const [answers, verify] of [
+    [undefined, false],
+    [true, false],
+    [true, true],
+    [false, false],
+  ]) {
+    const secret = await seal(
+      env.APP_MASTER_KEY,
+      "i",
+      d,
+      JSON.stringify({ ...cloudflare, answers }),
+    );
+    assert.equal(
+      await notify(
+        env,
+        "i",
+        { ...d, secret },
+        verify,
+        "delivery",
+        verify ? "ABCD1234" : undefined,
+        undefined,
+        undefined,
+        row,
+      ),
+      "accepted",
+    );
+    const { to, html, text, subject } = calls.at(-1).body;
+    assert.equal(to, address.to);
+    assert.equal(html.includes("visitor@example.org"), !!answers && !verify);
+    assert.equal(text.includes("visitor@example.org"), !!answers && !verify);
+    assert.equal(text.includes("ABCD1234"), verify);
+    assert.ok(!subject.includes("visitor@example.org"));
+  }
+});

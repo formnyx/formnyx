@@ -273,7 +273,11 @@ function SignIn({
                   );
                   return;
                 }
-                location.replace("/app");
+                location.replace(
+                  !claim && location.pathname === "/app/inbox"
+                    ? "/app/inbox" + location.search
+                    : "/app",
+                );
               } catch (ex) {
                 fail(message(ex));
                 wait(false);

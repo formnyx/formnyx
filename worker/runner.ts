@@ -1,3 +1,4 @@
+import type { ResponseMail } from "./response-mail.ts";
 import { providerKey } from "./mail-events.ts";
 import { notify, type Destination } from "./provider.ts";
 const ready = "(SELECT maintenance FROM installation WHERE id=1)=0";
@@ -16,10 +17,12 @@ export async function deliver(env: Env, id: string) {
     .first<{ destination: string; attempts: number }>();
   if (!claim) return;
   const target = await env.DB.prepare(
-    `SELECT t.id,t.project,t.channel,t.secret,i.instance FROM destinations t JOIN installation i ON i.id=1 AND i.maintenance=0 JOIN deliveries d ON d.destination=t.id JOIN submissions s ON s.id=d.submission WHERE t.id=? AND t.state='active' AND d.id=? AND d.fence=? AND d.state='sending' AND d.lease>? AND s.deleted IS NULL AND s.status!='spam'`,
+    `SELECT t.id,t.project,t.channel,t.secret,i.instance,i.origin,p.name AS projectName,s.id AS submission,s.created,
+ CASE WHEN t.channel='email' THEN s.payload END AS payload,
+ CASE WHEN t.channel='email' THEN v.config END AS config FROM destinations t JOIN installation i ON i.id=1 AND i.maintenance=0 JOIN deliveries d ON d.destination=t.id JOIN submissions s ON s.id=d.submission AND s.project=t.project AND s.test=0 JOIN projects p ON p.id=t.project JOIN versions v ON v.id=s.version AND v.form=s.form WHERE t.id=? AND t.state='active' AND d.id=? AND d.fence=? AND d.state='sending' AND d.lease>? AND s.deleted IS NULL AND s.status!='spam'`,
   )
     .bind(claim.destination, id, fence, Date.now() + 8000)
-    .first<Destination & { instance: string }>();
+    .first<Destination & ResponseMail & { instance: string }>();
   let diagnostic: string | null = null,
     provider: string | undefined;
   const outcome = target
@@ -32,6 +35,7 @@ export async function deliver(env: Env, id: string) {
         undefined,
         (code) => (diagnostic = code),
         (key) => (provider = key),
+        target.channel === "email" ? target : undefined,
       )
     : "cancelled";
   const retry = outcome === "limited" && claim.attempts < 5;

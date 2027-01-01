@@ -18,6 +18,7 @@ type Target = {
   state: string;
   provider?: Provider;
   recipient?: string;
+  answers?: boolean;
   unavailable?: boolean;
   tested?: number;
   attempts?: number | null;
@@ -185,6 +186,25 @@ export function Notifications({
               : labels[t.state as keyof typeof labels] || t.state}
           </span>
         </div>
+        {isMail && !t.unavailable && t.state === "active" && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!!t.answers}
+              disabled={!owner || busy}
+              onChange={(e) =>
+                void act(
+                  route + "/answers",
+                  e.target.checked
+                    ? "Send submitted answers to this verified mailbox, including pending alerts and retries?"
+                    : undefined,
+                  { answers: e.target.checked },
+                )
+              }
+            />
+            Include submitted answers in emails
+          </label>
+        )}
         {t.unavailable && (
           <p role="alert">
             Restore the EMAIL binding and address restrictions, or disconnect
@@ -337,13 +357,17 @@ export function Notifications({
                   onSubmit={(e) => {
                     e.preventDefault();
                     const form = e.currentTarget;
-                    const fields = Object.fromEntries(new FormData(form));
+                    const formData = new FormData(form);
+                    const answers = formData.has("answers");
+                    formData.delete("answers");
+                    const fields = Object.fromEntries(formData);
                     const native = data.available.native;
                     void act(
                       "",
                       undefined,
                       {
                         channel: "email",
+                        answers,
                         config:
                           native && data.available.configured
                             ? undefined
@@ -438,6 +462,10 @@ export function Notifications({
                       )}
                     </div>
                   )}
+                  <label className="check">
+                    <input type="checkbox" name="answers" defaultChecked />
+                    Include submitted answers in emails
+                  </label>
                   <small className="privacy">
                     <ShieldCheck />
                     Check your inbox for an eight-character code. Alerts start
@@ -462,8 +490,9 @@ export function Notifications({
             controls(email)
           ))}
         <small>
-          Alerts contain no submitted fields, private notes or respondent email
-          addresses.
+          Email copies can include personal information and remain in the
+          mailbox after deletion from Formnyx. Private notes and files stay in
+          Inbox.
         </small>
       </section>
       {info && (

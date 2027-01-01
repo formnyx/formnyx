@@ -1,5 +1,9 @@
 # Verification record
 
+## 1 January 2027 · Response emails
+
+56 Node tests passed, including HTML escaping, header safety, published labels, long answers, provider payloads, old configurations, verification isolation and retries. Local Chrome captured an alert with a synthetic email and message, opened the linked response in a signed-in session, then switched answer delivery off and verified the retried email excluded the answers. The HTML preview fit 360 and 640 pixel widths. No live mail sent. Check final rendering in Gmail and other target clients before release.
+
 ## 31 December 2026 · Owner setup, draft generation and form receipts
 
 Local Chrome with disposable D1 tested both private-link and password-only setup, rejection, login, team sign-in selection, recovery, password change, fresh confirmation, session revocation and mobile accessibility. In the first password run, a test compared arbitrary rows from a two-session table. The rerun selects the initial session and checks that same ID after an incorrect password.

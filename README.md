@@ -42,7 +42,7 @@ Checked 23 December 2026. Provider plans can change. [Compare features and migra
 - Compare a published version with your current draft before restoring it.
 - Use a hosted page, iframe, HTML POST or JSON API. Retry the same submission with its original idempotency key.
 - Share an inbox with your team. Assign responses, add private notes, apply rules, filter tags and export CSV or JSON.
-- Get alerts through Cloudflare Email. Verify a mailbox and track delivery for each project.
+- Get alerts through Cloudflare Email. Verify a mailbox, choose whether to include submitted answers and track delivery for each project.
 - Recover deleted responses, keep an optional offline mirror and verify an encrypted installation snapshot.
 
 ## Connect your first website
