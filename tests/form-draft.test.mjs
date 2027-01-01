@@ -69,7 +69,6 @@ test("Only content crosses the model boundary, including with multilingual label
       label,
       type: "text",
       key: "constructor",
-      options: ["junk"],
     })),
   });
   assert.deepEqual(
@@ -100,6 +99,24 @@ test("Only content crosses the model boundary, including with multilingual label
   );
 });
 
+test("Model spelling variants map to native fields without losing choices", () => {
+  const draft = parseDraft({
+    ...sample,
+    fields: [
+      { label: "Contact", type: "Tel", required: "false" },
+      { label: "Comment", type: "long text" },
+      { label: "Dates", type: "checkbox", options: ["Tue", "Fri"] },
+      { label: "Services", type: "multi-select", options: ["A", "B"] },
+    ],
+  });
+  assert.deepEqual(
+    draft.fields.map((f) => f.type),
+    ["phone", "textarea", "checkbox_group", "checkbox_group"],
+  );
+  assert.equal(draft.fields[0].required, false);
+  assert.deepEqual(draft.fields[2].options, ["Tue", "Fri"]);
+});
+
 test("Incomplete, ambiguous, placeholder or sensitive drafts fail without partial forms", () => {
   for (const raw of [
     "",
@@ -117,6 +134,7 @@ test("Incomplete, ambiguous, placeholder or sensitive drafts fail without partia
     [{ type: "radio", label: "Time" }],
     [{ type: "select", label: "Meal", options: ["Veg", " veg "] }],
     [{ type: "file", label: "Resume" }],
+    [{ type: "text", label: "Meal", options: ["Veg", "Other"] }],
     [{ type: "text", label: "Name", required: "yes" }],
     ...[
       "Field 1",

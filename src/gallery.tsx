@@ -47,6 +47,13 @@ export default function Gallery({
   close: () => void;
   create: (form: Config) => void;
 }) {
+  const [model, selectModel] = useState("granite");
+  const [last, remember] = useState<{
+    model: string;
+    prompt: string;
+    image?: string;
+    draft: Config;
+  }>();
   const [prompt, describe] = useState(""),
     [image, attach] = useState<string>(),
     [pending, wait] = useState(""),
@@ -54,6 +61,14 @@ export default function Gallery({
   const [query, search] = useState(""),
     [preview, inspect] = useState<Config>(),
     [issue, fail] = useState("");
+  const selected = image ? "vision" : model;
+  const cached =
+    last &&
+    last.model === selected &&
+    last.image === image &&
+    last.prompt === prompt.trim()
+      ? last.draft
+      : undefined;
   const results = Object.entries(templates).filter(([title, d]) =>
     [title, d.name, d.description, ...d.fields.map((f) => f.label)]
       .join(" ")
@@ -90,15 +105,29 @@ export default function Gallery({
           onSubmit={async (event) => {
             event.preventDefault();
             if (pending || !prompt.trim()) return;
+            if (cached) {
+              fail("");
+              inspect(cached);
+              mark(true);
+              return;
+            }
             wait("Designing your form…");
             fail("");
             try {
               const draft = await api(root + "/generate-form", "POST", {
-                prompt,
+                prompt: prompt.trim(),
+                model: selected,
                 image,
                 consent: true,
               });
-              inspect(schema.parse(draft));
+              const parsed = schema.parse(draft);
+              remember({
+                model: selected,
+                prompt: prompt.trim(),
+                image,
+                draft: parsed,
+              });
+              inspect(parsed);
               mark(true);
             } catch (e) {
               fail(message(e));
@@ -119,6 +148,33 @@ export default function Gallery({
               onChange={(e) => describe(e.target.value)}
               placeholder="A dark workshop registration page with name, email and a choice of morning or evening sessions."
             />
+          </label>
+          <label>
+            AI model
+            <select
+              aria-label="AI model"
+              value={selected}
+              disabled={!!pending || !!image}
+              onChange={(event) => selectModel(event.target.value)}
+            >
+              {image ? (
+                <option value="vision">Llama 3.2 Vision · 11B</option>
+              ) : (
+                <>
+                  <option value="granite">
+                    Granite 4.0 H Micro · Low cost
+                  </option>
+                  <option value="mistral">Mistral Small 3.1 · 24B</option>
+                </>
+              )}
+            </select>
+            <small>
+              {image
+                ? "Image mode requires the vision model terms. Remove the image to return to text models."
+                : model === "granite"
+                  ? "Lowest cost here. Start with a short list of fields."
+                  : "Higher usage. Try this for more complex instructions."}
+            </small>
           </label>
           {!prompt && (
             <div className="examples">
@@ -151,7 +207,10 @@ export default function Gallery({
                 <button
                   type="button"
                   disabled={!!pending}
-                  onClick={() => attach(undefined)}
+                  onClick={() => {
+                    attach(undefined);
+                    remember(undefined);
+                  }}
                 >
                   Remove image
                 </button>
@@ -171,6 +230,7 @@ export default function Gallery({
                     fail("");
                     try {
                       attach(await reference(file));
+                      remember(undefined);
                     } catch (e) {
                       fail(message(e));
                     } finally {
@@ -184,13 +244,13 @@ export default function Gallery({
               className="primary"
               disabled={busy || !!pending || !prompt.trim()}
             >
-              {pending || "Generate preview"}
+              {pending || (cached ? "Reopen preview" : "Generate preview")}
             </button>
           </div>
           <small>
-            Generate sends your prompt and optional image to Cloudflare Workers
-            AI. Remove private details first. Review the draft before publishing
-            your page and POST endpoint.
+            {cached
+              ? "Reopening this draft uses no AI requests. Change the prompt or model for a new draft."
+              : "Generate sends your prompt and optional image to Cloudflare Workers AI. Remove private details first. Review the fields before publishing."}
           </small>
         </form>
       </details>

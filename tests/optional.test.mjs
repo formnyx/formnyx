@@ -331,14 +331,20 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   );
   assert.equal((await req(generate, { ...input, consent: false })).status, 422);
   assert.equal((await req(generate, input)).status, 422);
-  let modelInput;
+  let modelInput, usedModel;
   env.AI.run = async (model, options) => {
-    if (options.messages)
-      assert.equal(model, "@cf/mistralai/mistral-small-3.1-24b-instruct");
+    usedModel = model;
     modelInput = options;
     return {
       response: JSON.stringify({
         ...cfg,
+        fields: [
+          ...cfg.fields,
+          { label: "E-mail", type: "Email", required: "true" },
+          { label: "Session", type: "dropdown", options: ["AM", "PM"] },
+          { label: "Days", type: "checkboxes", options: ["Sat", "Sun"] },
+          { label: "姓名", type: "text" },
+        ],
         origins: ["https://example.org"],
         rules: [{}],
         autoAssign: "other",
@@ -348,11 +354,23 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   // A new UTC day on the standard build enables drafts without enabling inbox AI.
   delete env.AI_DAILY_REQUESTS;
   db.prepare("UPDATE ai_budget SET day=day-1").run();
+  for (const model of ["unknown", "vision"])
+    assert.equal((await req(generate, { ...input, model })).status, 422);
   const generated = await (await req(generate, input)).json();
   assert.equal(db.prepare("SELECT uses FROM ai_budget").get().uses, 1);
   assert.equal((await req(ai, params)).status, 404);
+  assert.equal(usedModel, "@cf/ibm-granite/granite-4.0-h-micro");
+  assert.equal(modelInput.response_format.type, "json_schema");
+  assert.equal(
+    modelInput.response_format.json_schema.properties.fields.maxItems,
+    15,
+  );
   assert.ok(modelInput.messages);
-  assert.equal(modelInput.max_tokens, 1024);
+  assert.equal(modelInput.max_tokens, 768);
+  const alternate = await req(generate, { ...input, model: "mistral" });
+  assert.deepEqual(await alternate.json(), generated);
+  assert.equal(usedModel, "@cf/mistralai/mistral-small-3.1-24b-instruct");
+  assert.equal(modelInput.max_tokens, 768);
   assert.equal(modelInput.guided_json.properties.fields.maxItems, 15);
   assert.equal(generated.embed, false);
   assert.deepEqual(generated.origins, []);
@@ -368,6 +386,7 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
     ).status,
     200,
   );
+  assert.equal(usedModel, "@cf/meta/llama-3.2-11b-vision-instruct");
   assert.deepEqual(modelInput.image, bytes);
   assert.equal(modelInput.max_tokens, 1024);
   const count = () => db.prepare("SELECT COUNT(*) n FROM forms").get().n;
@@ -402,6 +421,13 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
     (await app.request(origin + "/s/" + draft.public, {}, env, ctx)).status,
     200,
   );
+  const answers = {
+    name: "Synthetic",
+    e_mail: "test@example.org",
+    session: "PM",
+    days: ["Sat", "Sun"],
+    field_5: "Test",
+  };
   const send = async (target) =>
     app.request(
       origin + "/f/" + target,
@@ -411,13 +437,17 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
           origin: "https://external.example",
           "content-type": "application/json",
         },
-        body: JSON.stringify({ name: "Synthetic" }),
+        body: JSON.stringify(answers),
       },
       env,
       ctx,
     );
   const saved = await send(draft.public);
   assert.ok(saved.ok, await saved.text());
+  const row = db
+    .prepare("SELECT payload FROM submissions WHERE form=?")
+    .get(draft.id);
+  assert.deepEqual(JSON.parse(row.payload), answers);
   const missing = await send("missing");
   assert.equal(missing.status, 404);
   assert.equal(missing.headers.get("Access-Control-Allow-Origin"), "*");

@@ -1,4 +1,4 @@
-import { guide, instruction, parseDraft } from "./form-draft";
+import { guide, instruction, textInstruction, parseDraft } from "./form-draft";
 import type { C } from "./core";
 import { z } from "zod";
 import { api } from "./identity";
@@ -98,14 +98,22 @@ api.post("/projects/:p/generate-form", async (c) => {
       "AI_DISABLED",
       "Workers AI is disabled. Ask your owner to check the AI binding and daily budget, or choose a template below.",
     );
-  const { prompt, image } = z
+  const { prompt, image, model } = z
     .object({
+      model: z.enum(["granite", "mistral", "vision"]).optional(),
       prompt: z.string().trim().min(1).max(1500),
       image: z.string().min(8).max(350000).base64().optional(),
       consent: z.literal(true),
     })
     .strict()
     .parse(await body(c, 370000));
+  const selected = model ?? (image ? "vision" : "granite");
+  if ((selected === "vision") !== !!image)
+    throw new Problem(
+      422,
+      "MODEL_MISMATCH",
+      "Use Llama Vision for an image, or remove the image for a text model.",
+    );
   const jpeg = image && atob(image);
   if (jpeg && (!jpeg.startsWith("\xff\xd8\xff") || !jpeg.endsWith("\xff\xd9")))
     throw new Problem(
@@ -113,6 +121,14 @@ api.post("/projects/:p/generate-form", async (c) => {
       "INVALID_IMAGE",
       "Choose a JPEG, PNG or WebP reference.",
     );
+  const textRequest = {
+    messages: [
+      { role: "system" as const, content: textInstruction },
+      { role: "user" as const, content: prompt },
+    ],
+    temperature: 0.1,
+    max_tokens: 768,
+  };
   await reserve(c, env);
   let result;
   try {
@@ -127,28 +143,28 @@ api.post("/projects/:p/generate-form", async (c) => {
             temperature: 0.2,
             max_tokens: 1024,
           })
-        : await env.AI!.run("@cf/mistralai/mistral-small-3.1-24b-instruct", {
-            guided_json: guide,
-            messages: [
-              { role: "system", content: instruction },
-              { role: "user", content: prompt },
-            ],
-            temperature: 0.2,
-            max_tokens: 1024,
-          })
-    ) as { response?: string };
+        : selected === "mistral"
+          ? await env.AI!.run("@cf/mistralai/mistral-small-3.1-24b-instruct", {
+              ...textRequest,
+              guided_json: guide,
+            })
+          : await env.AI!.run("@cf/ibm-granite/granite-4.0-h-micro", {
+              ...textRequest,
+              response_format: { type: "json_schema", json_schema: guide },
+            })
+    ) as { response?: unknown };
   } catch {
     throw new Problem(
       503,
       "AI_UNAVAILABLE",
       jpeg
         ? "Image analysis unavailable. Check the vision model license in Workers AI or try without the image."
-        : "Workers AI is unavailable. Try a template instead.",
+        : "This model is unavailable. Choose another model or a template.",
     );
   }
   if (!(await permit())) throw new Problem(404, "NOT_FOUND");
   try {
-    return c.json(parseDraft(result.response));
+    return c.json(parseDraft(result.response ?? result));
   } catch {
     throw new Problem(
       422,

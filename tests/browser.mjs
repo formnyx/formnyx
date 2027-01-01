@@ -292,6 +292,9 @@ try {
   const gallery = page.getByRole("dialog");
   await expect(gallery.locator(".template-list button")).toHaveCount(18);
   await gallery.getByText("Build with AI").click();
+  const picker = gallery.getByLabel("AI model", { exact: true });
+  await expect(picker).toHaveValue("granite");
+  await picker.selectOption("mistral");
   await gallery.getByLabel("Describe your form").fill("Workshop RSVP");
   await gallery.getByLabel("Add reference image").setInputFiles({
     name: "sample.png",
@@ -299,12 +302,15 @@ try {
     buffer: await gallery.locator("summary").screenshot(),
   });
   await expect(gallery.getByAltText("Form reference")).toBeVisible();
+  await expect(picker).toHaveValue("vision");
+  await expect(picker).toBeDisabled();
   await page.route(
     "**/generate-form",
     (route) => {
       const data = route.request().postDataJSON();
       assert.ok(
-        data.image.startsWith("/9j/") &&
+        data.model === "vision" &&
+          data.image.startsWith("/9j/") &&
           data.consent &&
           data.prompt === "Workshop RSVP",
       );
@@ -337,7 +343,11 @@ try {
     gallery.getByRole("button", { name: "Register" }),
   ).toBeDisabled();
   await gallery.getByText("Back", { exact: true }).click();
+  await gallery.getByText("Reopen preview").click();
+  await gallery.getByText("Back", { exact: true }).click();
   await gallery.getByText("Remove image").click();
+  await expect(picker).toHaveValue("mistral");
+  await expect(gallery.getByText("Generate preview")).toBeVisible();
   await gallery.getByText("Build with AI").click();
   await gallery.getByLabel("Search templates").fill("ticket");
   await expect(gallery.locator(".template-list button")).toHaveCount(1);

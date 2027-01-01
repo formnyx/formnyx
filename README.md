@@ -58,7 +58,7 @@ Try this in **Forms → Build with AI**.
 
 ![Formnyx AI builder with a workshop prompt, optional image upload and Generate preview button](docs/ai-builder.png)
 
-Choose **Generate preview** and try the controls. Go back to revise your prompt or open the draft in Studio. Check the labels, choices and required fields. **You decide when to publish.**
+Choose **Granite 4.0 H Micro** (the low-cost default) or **Mistral Small 3.1** for text. Attach a reference to switch to **Llama Vision**. Choose **Generate preview** and try the controls. Go back to revise your prompt or open the draft in Studio. Reopening the same preview in the dialog uses no extra AI requests. Check the labels, choices and required fields. **You decide when to publish.**
 
 Standard production builds add Workers AI with five draft requests per installation per UTC day by default. Generating sends your prompt and any reference image to Cloudflare. Remove personal information first. Using a reference image requires accepting the vision model terms. [Configure limits or disable AI](docs/cloudflare-options.md#build-a-form-with-ai). Manual editing and templates work without AI.
 

@@ -6,7 +6,13 @@ The [draft tests](../tests/form-draft.test.mjs) exercise all 12 field types thro
 
 Chrome rendered the README workshop example using synthetic model output at 390 and 960 pixels. Both dialog widths fit. The Studio handoff contained `name`, `email`, `session` and `dietary_preferences`. Preview controls never issued a submission.
 
-## Token measurements
+## Current model selection
+
+The default text route uses Granite 4.0 H Micro with a JSON schema. Mistral Small 3.1 uses its guided JSON input. Images use Llama Vision. Unknown and incompatible selections fail before budget reservation. Local provider doubles produced equivalent drafts on the two text routes. The published form stored the submitted email, dropdown, multiple checkbox values, name and non-Latin field under the expected keys. Chrome recorded two calls for Granite → reopen → Mistral, with no request for the middle step. This verifies routing and reuse, not hosted model quality.
+
+Measured without special tokens against the [Granite tokenizer](https://huggingface.co/ibm-granite/granite-4.0-h-micro/blob/main/tokenizer.json) and the Mistral tokenizer below. Comparing the previous instruction from commit `57e30e3` to the current text instruction gave 133 → 52 and 143 → 52 tokens respectively. Compact schema serialization measured 155 and 170 respectively. Text output is capped at 768 tokens, image output at 1,024. Do not extrapolate these component counts to a bill.
+
+## Earlier token measurements
 
 Compared with commit `b4d2648` using the [Mistral Small 3.1 tokenizer](https://huggingface.co/mistralai/Mistral-Small-3.1-24B-Instruct-2503/blob/main/tokenizer.json), without special tokens. Counts are for compact synthetic JSON before Formnyx assigns keys. The new output omits keys and false required flags. The system instruction measured 187 → 143 tokens. The separate text model constraint is 170 tokens if serialized as compact JSON. Provider accounting for constraints, chat framing, user input and images was not measured.
 
@@ -21,7 +27,7 @@ The output ceiling went from 1,800 to 1,024. This limits exposure to verbose gen
 
 ## Hosted checks before v1.0
 
-Use an authorized disposable installation, fictional information and an approved inference budget. Keep production untouched. Record revision, model, date, session role, elapsed time, provider-reported input and output tokens where available, usage delta, errors and edits needed. Record unknowns explicitly. Spread checks across days to stay within the configured limit. Do not enable inbox suggestions just to raise the limit.
+Run each text case on both models, scoring field coverage separately for each. Use an authorized disposable installation, fictional information and an approved inference budget. Keep production untouched. Record revision, model, date, session role, elapsed time, provider-reported input and output tokens where available, usage delta, errors and edits needed. Record unknowns explicitly. Spread checks across days to stay within the configured limit. Do not enable inbox suggestions just to raise the limit.
 
 | Prompt or fixture | Pass condition |
 | --- | --- |

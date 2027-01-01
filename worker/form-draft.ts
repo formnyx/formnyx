@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { choices, field, schema, types } from "../shared/form.ts";
 
+export const textInstruction =
+  "Compact form JSON in the user's language. Match all requested fields exactly. Use native types, concise labels and specific button text. Omit required unless true. Include unique options for select, radio and checkbox_group only. No secrets, payment details or markup.";
+
 export const instruction =
   'Return compact JSON only, in the requested language. Follow the brief exactly. Example: {"name":"RSVP","description":"Join us","fields":[{"label":"Email","type":"email","required":true},{"label":"Session","type":"radio","options":["AM","PM"]}],"submit":"Register","success":"You’re registered","theme":"light"}. Use 1-15 distinct fields. Omit required when false. Types: ' +
   types.join(",") +
@@ -38,6 +41,30 @@ export const guide = {
   },
 };
 
+// Normalize only unambiguous spellings. Unsupported controls must never
+// silently become free-text inputs or lose their choice constraints.
+const aliases = new Map([
+  ["tel", "phone"],
+  ["telephone", "phone"],
+  ["phone_number", "phone"],
+  ["email_address", "email"],
+  ["e_mail", "email"],
+  ["text_area", "textarea"],
+  ["long_text", "textarea"],
+  ["short_text", "text"],
+  ["dropdown", "select"],
+  ["radio_group", "radio"],
+  ["checkboxes", "checkbox_group"],
+  ["multiselect", "checkbox_group"],
+  ["multi_select", "checkbox_group"],
+]);
+const nativeType = z
+  .string()
+  .transform((value) => {
+    const type = value.trim().toLowerCase().replace(/[ -]+/g, "_");
+    return aliases.get(type) ?? type;
+  })
+  .pipe(field.shape.type);
 const suggestion = z.object({
   name: z.string(),
   description: z.string().default(""),
@@ -45,7 +72,15 @@ const suggestion = z.object({
     .array(
       field
         .omit({ key: true })
-        .extend({ required: z.boolean().default(false) })
+        .extend({
+          type: nativeType,
+          required: z
+            .union([
+              z.boolean(),
+              z.enum(["true", "false"]).transform((v) => v === "true"),
+            ])
+            .default(false),
+        })
         .strip(),
     )
     .min(1)
@@ -97,7 +132,11 @@ export function parseDraft(raw: unknown) {
         : "field_" + (i + 1);
     while (keys.has(key)) key += "_" + (i + 1);
     keys.add(key);
-    if (!choices(type)) return { key, label, type, required };
+    if (options?.length && type === "checkbox") type = "checkbox_group";
+    if (!choices(type)) {
+      if (options?.length) throw Error("Unexpected choices");
+      return { key, label, type, required };
+    }
     if (!options?.length || new Set(options.map(norm)).size !== options.length)
       throw Error("Invalid choices");
     copy.push(...options);

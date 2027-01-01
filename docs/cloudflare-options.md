@@ -84,7 +84,9 @@ Test real event subscriptions, verified recipients, redirects and native Access 
 
 ## Build a form with AI
 
-Each explicit generation attempts one inference. The builder accepts up to 1,500 prompt characters and requests at most 1,024 output tokens. A short text brief normally needs less input than a reference image. Failed requests after reservation count toward the daily budget. There is no automatic paid retry.
+Text prompts default to [Granite 4.0 H Micro](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/), the lower-cost text option at [published rates](https://developers.cloudflare.com/workers-ai/platform/pricing/). Select Mistral Small 3.1 to try a different interpretation. Attaching a reference selects Llama Vision. Removing it restores the previous text choice. This picker affects only form generation. Inbox assistance keeps its separate model.
+
+Each generation attempts one inference. The builder accepts up to 1,500 prompt characters and requests at most 768 output tokens for text or 1,024 for vision. With the dialog open, Back → Reopen preview reuses the last successful draft for the same prompt, model and image. Closing the dialog or replacing the image clears this in-memory result. A short text brief normally needs less input than a reference image. Failed requests after reservation count toward the daily budget. There is no automatic paid retry.
 
 Formnyx accepts 1–15 fields, generates field keys locally and checks the result against the Studio schema. Use the final keys from **Share** when integrating with a website. Drafts with missing choices, repeated labels, common placeholders or recognizable credential requests can be rejected. These checks cannot guarantee that the draft follows the brief or catch every sensitive request, especially across languages. Review every field and the confirmation text before publishing. For a long form, start with the essential fields and add the rest in Studio.
 
