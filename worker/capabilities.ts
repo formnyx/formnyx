@@ -1,5 +1,5 @@
 import { optedIn } from "./digest";
-import { assistEnabled } from "./assist";
+import { formAIEnabled } from "./assist";
 import { files } from "./files";
 import { decodeEmail, nativeAllowed } from "./email";
 import { unseal } from "./provider";
@@ -145,13 +145,13 @@ WHERE p.id=? AND ${allowed("p.id")}`,
       id,
       at: null,
       state:
-        (id === "ai" && assistEnabled(c.env)) ||
+        (id === "ai" && formAIEnabled(c.env)) ||
         (id === "files" && files(c.env))
           ? "verifying"
           : "unavailable",
       detail:
-        id === "ai" && assistEnabled(c.env)
-          ? "Enabled on request · provider untested"
+        id === "ai" && formAIEnabled(c.env)
+          ? "AI form builder enabled on request · provider untested"
           : id === "files" && files(c.env)
             ? "Bucket bound · verify upload policy"
             : "Optional · not enabled",

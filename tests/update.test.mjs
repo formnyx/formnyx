@@ -34,6 +34,33 @@ test("Only a verified release can dispatch, without sending credentials to upstr
         : { sha: "a".repeat(40) },
     );
   });
+  const blocked = (location) => async (url, opts) => {
+    assert.equal(opts.headers.Authorization, undefined);
+    if (url.includes("api.github.com"))
+      return new Response(null, { status: 429 });
+    assert.equal(url, "https://github.com/formnyx/formnyx/releases/latest");
+    assert.equal(opts.redirect, "manual");
+    return new Response(null, { status: 302, headers: { location } });
+  };
+  const releases = "https://github.com/formnyx/formnyx/releases";
+  const empty = await check(target.repo, blocked(releases));
+  assert.equal(empty.latest, null);
+  assert.equal(empty.repo, target.repo);
+  const listed = await check(target.repo, blocked(releases + "/tag/v9.0.0"));
+  assert.equal(listed.latest, "9.0.0");
+  assert.equal(listed.available, false);
+  await assert.rejects(
+    dispatch(target, listed, { version: "9.0.0", revision: null }, async () => {
+      throw Error("Unexpected dispatch");
+    }),
+  );
+  for (const url of [
+    "https://example.org/releases",
+    "/login",
+    releases + "/tag/v9.0.0-beta",
+    releases + "/tag/v09.0.0",
+  ])
+    await assert.rejects(check(null, blocked(url)));
   let calls = 0;
   const post = async (url, opts) => {
     calls++;

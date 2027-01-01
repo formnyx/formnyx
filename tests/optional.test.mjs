@@ -319,6 +319,11 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   const generate = "/projects/" + p + "/generate-form",
     input = { prompt: "Make a contact page", consent: true };
   assert.equal((await req(generate, input)).status, 429);
+  delete env.AI_DAILY_REQUESTS;
+  assert.equal((await req(ai, params)).status, 404);
+  assert.equal((await req(generate, input)).status, 429);
+  env.AI_DAILY_REQUESTS = "0";
+  assert.equal((await req(generate, input)).status, 409);
   env.AI_DAILY_REQUESTS = "10";
   assert.equal(
     (await req(generate, { ...input, image: "abcdefgh" })).status,
@@ -327,7 +332,9 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   assert.equal((await req(generate, { ...input, consent: false })).status, 422);
   assert.equal((await req(generate, input)).status, 422);
   let modelInput;
-  env.AI.run = async (_, options) => {
+  env.AI.run = async (model, options) => {
+    if (options.messages)
+      assert.equal(model, "@cf/mistralai/mistral-small-3.1-24b-instruct");
     modelInput = options;
     return {
       response: JSON.stringify({
@@ -338,7 +345,12 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
       }),
     };
   };
+  // A new UTC day on the standard build enables drafts without enabling inbox AI.
+  delete env.AI_DAILY_REQUESTS;
+  db.prepare("UPDATE ai_budget SET day=day-1").run();
   const generated = await (await req(generate, input)).json();
+  assert.equal(db.prepare("SELECT uses FROM ai_budget").get().uses, 1);
+  assert.equal((await req(ai, params)).status, 404);
   assert.ok(modelInput.messages);
   assert.equal(generated.embed, false);
   assert.deepEqual(generated.origins, []);

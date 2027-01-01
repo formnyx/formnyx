@@ -6,10 +6,14 @@ export type UpdateStatus = {
   available: boolean;
   repo: string | null;
   revision: string | null;
+  listingOnly?: boolean;
 };
-export function newer(next: string, current = installed) {
+export function validVersion(value: string) {
   const valid = /^(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})\.(0|[1-9]\d{0,7})$/;
-  if (!valid.test(next) || !valid.test(current)) return false;
+  return valid.test(value);
+}
+export function newer(next: string, current = installed) {
+  if (!validVersion(next) || !validVersion(current)) return false;
   const b = current.split(".").map(Number);
   for (const [i, n] of next.split(".").map(Number).entries())
     if (n !== b[i]) return n > b[i];

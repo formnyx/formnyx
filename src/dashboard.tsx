@@ -25,6 +25,7 @@ import {
   Users,
   Activity,
   Plus,
+  Sparkles,
   LogOut,
   BarChart3,
   ArrowUpRight,
@@ -112,7 +113,7 @@ function Dashboard({
     [rows, forms] = useState<FormRow[]>([]),
     [members, people] = useState<Member[]>([]),
     [editing, edit] = useState<FormDetail>(),
-    [create, choose] = useState(false),
+    [create, choose] = useState<boolean | "ai">(false),
     [err, error] = useState(""),
     [tick, refresh] = useState(0),
     [busy, wait] = useState(false),
@@ -396,13 +397,18 @@ function Dashboard({
               </p>
             </div>
             {manager && tab === "Forms" && (
-              <Button
-                variant="primary"
-                className="cta"
-                label="New form"
-                icon={<Plus />}
-                onClick={() => choose(true)}
-              />
+              <div className="row" style={{ flexWrap: "wrap" }}>
+                <button onClick={() => choose("ai")}>
+                  <Sparkles size={17} /> Build with AI
+                </button>
+                <Button
+                  variant="primary"
+                  className="cta"
+                  label="New form"
+                  icon={<Plus />}
+                  onClick={() => choose(true)}
+                />
+              </div>
             )}
           </header>
           {err && (
@@ -819,6 +825,7 @@ function Dashboard({
       {create && (
         <Suspense fallback={<p role="status">Loading templates…</p>}>
           <Gallery
+            startAI={create === "ai"}
             key={root}
             root={root}
             busy={busy}

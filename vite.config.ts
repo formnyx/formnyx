@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { cloudflare } from "@cloudflare/vite-plugin";
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     cloudflare({
@@ -18,7 +18,9 @@ export default defineConfig({
             },
             send_email: [{ name: "EMAIL", remote: false }],
           }
-        : undefined,
+        : command === "build" && process.env.FORMNYX_DISABLE_AI !== "1"
+          ? (config) => (config.ai ? {} : { ai: { binding: "AI" } })
+          : undefined,
       persistState: process.env.FORMNYX_TEST_STATE
         ? { path: process.env.FORMNYX_TEST_STATE }
         : true,
@@ -27,4 +29,4 @@ export default defineConfig({
   // Let the Worker handle OPTIONS and the form's own origin policy. Vite's
   // default CORS middleware otherwise answers preflight before the Worker.
   server: { host: "127.0.0.1", cors: false },
-});
+}));

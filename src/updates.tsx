@@ -115,12 +115,48 @@ export function Updates() {
                 ? "Contacting GitHub…"
                 : !data
                   ? "Release check unavailable"
-                  : data.available
-                    ? "Version " + data.latest + " available"
-                    : data.latest
-                      ? "No newer stable version"
-                      : "No stable release published yet"}
+                  : data.listingOnly
+                    ? "Latest GitHub release · v" + data.latest
+                    : data.available
+                      ? "Version " + data.latest + " available"
+                      : data.latest
+                        ? "No newer stable version"
+                        : "No stable release published yet"}
         </h2>
+        {data?.listingOnly && (
+          <p>
+            GitHub showed a release but its revision could not be verified.
+            Check again later to enable installation.
+          </p>
+        )}
+        {data && !data.latest && (
+          <p>
+            Updates appear here when Formnyx publishes a stable version. Changes
+            on the main branch require a separate manual upgrade.
+          </p>
+        )}
+        {!data?.latest && !busy && (
+          <div className="row">
+            <a
+              href={github + upstream + "/releases"}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View GitHub releases
+            </a>
+            <a
+              href={
+                github +
+                upstream +
+                "/blob/main/docs/updates.md#older-installations"
+              }
+              target="_blank"
+              rel="noreferrer"
+            >
+              Manual upgrade guide
+            </a>
+          </div>
+        )}
         {error && (
           <p role="alert" className="error">
             {error}
@@ -185,7 +221,9 @@ export function Updates() {
       </section>
       <section className="panel stack">
         <h3>Installation repository</h3>
-        {data?.repo ? (
+        {!data ? (
+          <p>Connection status unavailable until the release check succeeds.</p>
+        ) : data.repo ? (
           <a
             href={github + data.repo + "/actions/workflows/formnyx-update.yml"}
             target="_blank"

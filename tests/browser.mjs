@@ -282,6 +282,11 @@ try {
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await page.getByRole("heading", { name: "Analytics", exact: true }).waitFor();
   await click("Forms");
+  await click("Build with AI");
+  const builder = page.getByRole("dialog");
+  await builder.getByText("Event RSVP", { exact: true }).click();
+  await expect(builder.getByLabel("Describe your form")).toHaveValue(/dietary/);
+  await builder.getByLabel("Close", { exact: true }).click();
   await click("New form");
   await capture("templates", true);
   const gallery = page.getByRole("dialog");
@@ -325,6 +330,12 @@ try {
   );
   await gallery.getByText("Generate preview").click();
   await expect(gallery.getByText("Open draft in Studio")).toBeVisible();
+  await expect(
+    gallery.getByLabel("Name", { exact: false }).first(),
+  ).toBeVisible();
+  await expect(
+    gallery.getByRole("button", { name: "Register" }),
+  ).toBeDisabled();
   await gallery.getByText("Back", { exact: true }).click();
   await gallery.getByText("Remove image").click();
   await gallery.getByText("Build with AI").click();
@@ -1179,7 +1190,24 @@ try {
   await page.route("**/api/v1/settings/version", (route) =>
     route.fulfill({ json: { version: "9.8.7" } }),
   );
+  await page.route(
+    updateURL,
+    (route) =>
+      route.fulfill({
+        json: {
+          current: "0.1.0",
+          latest: null,
+          available: false,
+          revision: null,
+          repo: null,
+        },
+      }),
+    { times: 1 },
+  );
   await click("Updates");
+  await page.getByText("No stable release published yet").waitFor();
+  await expect(page.getByText("Manual upgrade guide")).toBeVisible();
+  await click("Check again");
   await click("Update now");
   await click("Cancel");
   assert.equal(dispatched, 0);

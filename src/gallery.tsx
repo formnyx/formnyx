@@ -3,6 +3,7 @@ import { Code2, FileText, Upload, X, ArrowRight, Search } from "lucide-react";
 import { templates, importBlueprint } from "../shared/templates";
 import { schema, type Config } from "../shared/form";
 import "./gallery.css";
+import { Input } from "./field-preview";
 import { Sparkles } from "lucide-react";
 import { api, message } from "./client";
 
@@ -32,12 +33,14 @@ async function reference(file: File) {
 }
 
 export default function Gallery({
+  startAI,
   root,
   busy,
   error,
   close,
   create,
 }: {
+  startAI: boolean;
   root: string;
   busy: boolean;
   error: string;
@@ -78,7 +81,7 @@ export default function Gallery({
         Connect an existing site or start with a template. Only you and your
         team can see a draft.
       </p>
-      <details hidden={!!preview} className="generator">
+      <details open={startAI} hidden={!!preview} className="generator">
         <summary>
           <Sparkles size={18} /> Build with AI
         </summary>
@@ -107,6 +110,7 @@ export default function Gallery({
           <label>
             Describe your form
             <textarea
+              autoFocus={startAI}
               required
               maxLength={1500}
               rows={3}
@@ -116,6 +120,27 @@ export default function Gallery({
               placeholder="A dark workshop registration page with name, email and a choice of morning or evening sessions."
             />
           </label>
+          {!prompt && (
+            <div className="examples">
+              {Object.entries({
+                "Event RSVP":
+                  "Create an event RSVP with full name, email, number of guests and dietary preferences. Offer morning or evening sessions.",
+                "Get a quote":
+                  "Build a design project inquiry with name, email, project goals, budget range and preferred start date. Use a dark theme.",
+                Feedback:
+                  "Create a short anonymous feedback form with a 1 to 5 rating and an optional comment.",
+              }).map(([title, text]) => (
+                <button
+                  type="button"
+                  key={title}
+                  disabled={!!pending}
+                  onClick={() => describe(text)}
+                >
+                  {title}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="row">
             {image ? (
               <>
@@ -224,15 +249,28 @@ export default function Gallery({
             {preview.strict ? "Declared fields only" : "Accepts extra fields"} ·{" "}
             {preview.rules?.length ?? 0} rules
           </p>
-          {preview.fields.map((f) => (
-            <div key={f.key}>
-              {f.label} · {f.type}
-              {f.required ? " · Required" : ""}
+          {generated ? (
+            <div className="stack" key={JSON.stringify(preview.fields)}>
+              <small>Preview only. Entries here are never submitted.</small>
+              {preview.fields.map((f) => (
+                <Input key={f.key} field={f} />
+              ))}
+              <button className="primary" disabled>
+                {preview.submit}
+              </button>
+              <small>After submission · {preview.success}</small>
             </div>
-          ))}
+          ) : (
+            preview.fields.map((f) => (
+              <div key={f.key}>
+                {f.label} · {f.type}
+                {f.required ? " · Required" : ""}
+              </div>
+            ))
+          )}
           <small>
-            Review fields and rules in Studio. Set allowed origins and team
-            assignments before publishing.
+            Review the draft in Studio. Publish to get your hosted page and POST
+            endpoint.
           </small>
           <div className="row">
             <button onClick={() => inspect(undefined)}>Back</button>

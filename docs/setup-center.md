@@ -11,7 +11,7 @@ Project owners and managers can open **Setup Center** from the workspace menu. T
 
 The core summary covers the first three checks. A waiting heartbeat has no recorded success yet. An old heartbeat needs investigation. In **Alerts**, select **Needs review** to find failed or unconfirmed sends, including older attempts. Only retry a confirmed failure.
 
-Basic spam filters are available. Advanced challenges, managed file uploads, AI, browser push and automatic off-site backups are unavailable in this build. Manual recovery kits pause intake. See [operations](../OPERATIONS.md) before scheduling a maintenance window.
+Basic spam filters are available. The [AI form builder](cloudflare-options.md#build-a-form-with-ai) reports local configuration. Only generating a preview tests the provider. File uploads require separate configuration. Manual recovery kits pause intake. See [operations](../OPERATIONS.md) before scheduling a maintenance window.
 
 ## Upgrade
 

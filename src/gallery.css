@@ -107,3 +107,17 @@ dialog.gallery:not(:has(.modal-body)) {
   max-height: 80px;
   border-radius: 6px;
 }
+
+.generator .examples {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.generator .examples button {
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 16px;
+}
+.gallery .panel {
+  overflow-wrap: anywhere;
+}

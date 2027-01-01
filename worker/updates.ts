@@ -5,6 +5,7 @@ import {
   installed,
   newer,
   upstream,
+  validVersion,
   type UpdateStatus,
 } from "../shared/update";
 declare global {
@@ -24,7 +25,7 @@ const unavailable = () =>
   new Problem(
     502,
     "UPDATE_CHECK_FAILED",
-    "Could not verify the official release. Try again later.",
+    "GitHub could not confirm the stable release. Review releases on GitHub or check again later. Your installation is unchanged.",
   );
 export async function check(
   repo: string | null,
@@ -45,7 +46,27 @@ export async function check(
     revision: null,
   };
   try {
-    const res = await get("/releases/latest");
+    const res = await get("/releases/latest").catch(() => null);
+    if (!res || res.status === 403 || res.status === 429 || res.status >= 500) {
+      // GitHub API limits may be shared across Workers. Only use the public
+      // redirect for display. Never dispatch without an API-verified revision.
+      const page = "https://github.com/" + upstream + "/releases";
+      const fallback = await request(page + "/latest", {
+        method: "HEAD",
+        headers: { "User-Agent": headers["User-Agent"] },
+        redirect: "manual",
+        signal: AbortSignal.timeout(5000),
+      });
+      const location = fallback.headers.get("location");
+      if (fallback.status !== 302 || !location) throw unavailable();
+      const target = new URL(location, page).href;
+      if (target === page) return result;
+      const prefix = page + "/tag/v";
+      const version = target.slice(prefix.length);
+      if (!target.startsWith(prefix) || !validVersion(version))
+        throw unavailable();
+      return { ...result, latest: version, listingOnly: true };
+    }
     if (res.status === 404) return result;
     if (!res.ok) throw unavailable();
     const release = await res.json<{
@@ -56,7 +77,8 @@ export async function check(
     if (
       release.draft !== false ||
       release.prerelease !== false ||
-      !/^v\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(release.tag_name)
+      !release.tag_name.startsWith("v") ||
+      !validVersion(release.tag_name.slice(1))
     )
       throw unavailable();
     result.latest = release.tag_name.slice(1);

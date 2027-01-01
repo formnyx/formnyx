@@ -2,6 +2,8 @@
 
 Use **Updates** in the installation owner’s dashboard, or open `/app/updates` on the same Worker. Opening this page checks [official stable releases](https://github.com/formnyx/formnyx/releases). No update is offered for unreleased main-branch changes, previews or older versions.
 
+If GitHub limits API requests, Formnyx also checks the official public release redirect. This fallback can show release notes but cannot install code. Retry after the API recovers. An empty release list means there is no stable update to install. If both checks fail, use **View GitHub releases** to inspect publication status. Keep the installation token scoped to your own copy.
+
 ## Older installations
 
 Use this reviewed upgrade if your Worker predates Updates or the workflow stops with **Worker configuration changed**. It stages the current main branch, which can include unreleased changes. Back up the installation and check the maintenance window first. Use a clean clone of your installation repository with Node 24 and Git. Substitute your own repository name.
