@@ -4,6 +4,9 @@ Follow in order. Mark work complete only after recording the test and result in 
 
 ## Form creation and setup
 
+- [x] Validate generated drafts against native controls, HTML and JSON inputs. [Local evidence and hosted test prompts](verification/ai.md).
+- [ ] Run the [hosted quality matrix](verification/ai.md#hosted-checks-before-v10) with the candidate revision and record actual token usage and acceptance results before promoting AI as stable.
+
 - [ ] On an isolated deployment confirm password-only owner setup, secret removal, recovery and team email sign-in. Verify a previous email-based owner after upgrade.
 - [ ] With explicit account authorization and accepted vision terms, run a text request and a synthetic screenshot through Workers AI. Check JSON quality, time, CPU, quota cost, budget exhaustion and disabled binding behavior. Publish an edited draft, verify its page and POST endpoint, and confirm one stored receipt on retry.
 - [ ] Recheck the reported browser error with the original site origin, method, status and redacted request ID. Verify both allowed and denied origins after publishing.

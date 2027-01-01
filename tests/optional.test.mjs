@@ -352,6 +352,8 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   assert.equal(db.prepare("SELECT uses FROM ai_budget").get().uses, 1);
   assert.equal((await req(ai, params)).status, 404);
   assert.ok(modelInput.messages);
+  assert.equal(modelInput.max_tokens, 1024);
+  assert.equal(modelInput.guided_json.properties.fields.maxItems, 15);
   assert.equal(generated.embed, false);
   assert.deepEqual(generated.origins, []);
   assert.equal(generated.autoAssign, null);
@@ -367,6 +369,19 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
     200,
   );
   assert.deepEqual(modelInput.image, bytes);
+  assert.equal(modelInput.max_tokens, 1024);
+  const count = () => db.prepare("SELECT COUNT(*) n FROM forms").get().n;
+  const prior = count();
+  let calls = 0;
+  env.AI.run = async () => {
+    calls++;
+    return {
+      response: { ...cfg, fields: [{ label: "Password", type: "text" }] },
+    };
+  };
+  assert.equal((await req(generate, input)).status, 422);
+  assert.equal(calls, 1);
+  assert.equal(count(), prior);
   const created = await req("/projects/" + p + "/forms", generated);
   assert.equal(created.status, 201);
   const draft = db

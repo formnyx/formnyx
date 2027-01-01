@@ -1,53 +1,44 @@
+<p align="center"><img src="site/assets/icon.svg" alt="" width="60"></p>
+
 # Formnyx
 
-**An open-source form builder and HTML form backend for Cloudflare Workers.** Connect the form you already have or publish a hosted one. Responses go to a shared inbox in your own D1 database.
+**Turn an HTML form into a shared inbox on your own Cloudflare account.**
 
-**No monthly Formnyx submission cap.** No per-response license fee. [Cloudflare usage limits, rate limits and email quotas apply](docs/compare.md#is-formnyx-unlimited).
+Formnyx is an open-source form builder and HTML form backend for Cloudflare Workers.
 
-Already installed? [Update your existing Worker](docs/updates.md) from the owner dashboard after one-time setup.
+Keep your site and change one form action. Starting from scratch? Describe the form you want, pick a template or build it yourself. Every published form gets a POST endpoint. Hosted forms also get a page you can share.
 
-[Optional Cloudflare features and upgrade precautions](docs/cloudflare-options.md) cover passwordless Access, delivery tracking, Turnstile, attachments and inbox tools. These pilots require separate configuration.
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
 
-### Deploy your first form
+[Quick start](#deploy-your-first-form) · [Try locally](#run-locally) · [AI builder](#describe-your-form) · [Migrate from Formspree](docs/compare.md) · [Update an installation](docs/updates.md)
 
-1. Choose **Create private Git repository** in Cloudflare to keep your copy private.
-2. Give the project a unique name. Create a new D1 database and queue. For public forms, leave Cloudflare Access off or choose **Previews only**.
-3. Choose a unique **OWNER_SETUP_PASSWORD** (12–128 characters) in Cloudflare. Open your deployed site and enter just that password. [Remove the setup secret after signup](docs/deploy.md#create-your-workspace).
+**MIT licensed · No monthly Formnyx submission cap · No per-response license fee**
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx) · [See every setup setting](docs/deploy.md#cloudflare-settings)
+Responses live in your D1 database. You manage access, upgrades and backups. [Cloudflare quotas, rate limits and provider charges](docs/compare.md#is-formnyx-unlimited) still apply.
 
-[Setup guide](docs/deploy.md) · [Try locally](#run-locally) · [Compare alternatives](docs/compare.md) · [Connect email](docs/email.md) · [Roadmap](todo.md)
+> **Preview** · Use fictional data while evaluating. [What we've tested](verification/evidence.md) · [Open checks before v1.0](todo.md)
 
-> **Preview release** · Start with synthetic data. Review [tested behavior](verification/evidence.md) and [open release checks](todo.md) before using real customer information.
+![Formnyx Studio showing the form preview, share links and POST endpoint](site/assets/studio.png)
 
-![Formnyx Studio showing a contact form preview, share links and the HTML POST endpoint](site/assets/studio.png)
+## Deploy your first form
 
-## Is Formnyx a good fit?
+1. **Deploy.** Use the button above. Select **Create private Git repository**, name your Worker and create a new D1 database and queue. For public forms, leave Cloudflare Access off or choose **Previews only**.
+2. **Claim your workspace.** Set a unique `OWNER_SETUP_PASSWORD` of 12–128 characters. Open the deployed URL, enter that password and [remove the setup secret](docs/deploy.md#create-your-workspace).
+3. **Choose a starting point.** Open **Forms** and pick a path below. Review your draft in Studio, publish and open **Share**.
+4. **Check delivery.** Send a fictional response through the published page or your website. Find it in **Inbox**. [Connect Cloudflare Email](docs/email.md) if you also want alerts.
 
-Choose Formnyx if you want to keep your own website, run the backend on Cloudflare and manage responses with your team. Choose a managed service if you prefer someone else to run updates, backups and infrastructure.
+| What you have | Where to start |
+| --- | --- |
+| A contact form on your website | **New form → Endpoint**. Copy the POST URL into your existing HTML. |
+| A brief or screenshot | **Build with AI**. Preview the generated fields and edit them in Studio. |
+| A blank page | **New form**. Start with one of [17 hosted templates](docs/templates.md). |
+| A form that works for another client | Import its reusable template into a separate project. |
 
-| Product | Free starting allowance | Where it runs |
-| --- | --- | --- |
-| **Formnyx** | **No monthly quota in the app** · [usage limits](docs/compare.md#is-formnyx-unlimited) | Your Cloudflare account |
-| [Formspree](https://help.formspree.io/articles/account-management/account-limits) | 50 submissions per month | Managed |
-| [Web3Forms](https://web3forms.com/pricing) | 250 submissions per month | Managed |
-| [Formspark](https://formspark.io/pricing) | 250 starter submissions, once | Managed |
-
-Checked 23 December 2026. Provider plans can change. [Compare features and migrate an HTML form from Formspree →](docs/compare.md)
-
-## What you can do
-
-- [Browse 17 hosted templates](docs/templates.md) or connect an existing HTML form. Preview mobile layouts and share reusable templates across projects.
-- Open [Setup Center](docs/setup-center.md) to check background jobs and mailbox verification without sending test messages.
-- Compare a published version with your current draft before restoring it.
-- Use a hosted page, iframe, HTML POST or JSON API. Retry the same submission with its original idempotency key.
-- Share an inbox with your team. Assign responses, add private notes, apply rules, filter tags and export CSV or JSON.
-- Get alerts through Cloudflare Email. Verify a mailbox, choose whether to include submitted answers and track delivery for each project.
-- Recover deleted responses, keep an optional offline mirror and verify an encrypted installation snapshot.
+[Full deployment guide](docs/deploy.md) · [Check setup](docs/setup-center.md) · [Optional Cloudflare features](docs/cloudflare-options.md)
 
 ## Connect your first website
 
-Create an **Endpoint** in the dashboard, publish it and replace the example URL below with the POST endpoint from **Share**.
+Replace the example URL with the endpoint from **Share**. A native HTML form works without a JavaScript SDK.
 
 ```html
 <form action="https://forms.example.org/f/YOUR_PUBLIC_ID" method="post">
@@ -57,9 +48,29 @@ Create an **Endpoint** in the dashboard, publish it and replace the example URL 
 </form>
 ```
 
-Submit a fictional response and open **Inbox**. Press **Ctrl K** or **⌘ K** to jump to a workspace page or recent form. To receive notifications, choose **Alerts**, select a provider, save the sender and recipient, then confirm the code sent to the recipient.
+Using React, a static site generator or an AI website builder? [See integration examples, allowed origins and retry handling](docs/usage.md). Open **Share → Published field keys** on a published form with declared fields. Copy the fields as JSON and give your site builder the public endpoint and field definitions. Keep dashboard credentials private.
 
-![Project email setup for Cloudflare Email](site/assets/alerts.png)
+## Describe your form
+
+Try this in **Forms → Build with AI**.
+
+> Create a workshop signup. Ask for a name, email and a choice of morning or evening. Make dietary preferences optional. Label the button “Reserve my seat” and confirm the booking request was received.
+
+![Formnyx AI builder with a workshop prompt, optional image upload and Generate preview button](docs/ai-builder.png)
+
+Choose **Generate preview** and try the controls. Go back to revise your prompt or open the draft in Studio. Check the labels, choices and required fields. **You decide when to publish.**
+
+Standard production builds add Workers AI with five draft requests per installation per UTC day by default. Generating sends your prompt and any reference image to Cloudflare. Remove personal information first. Using a reference image requires accepting the vision model terms. [Configure limits or disable AI](docs/cloudflare-options.md#build-a-form-with-ai). Manual editing and templates work without AI.
+
+## What happens after someone clicks Send?
+
+- **Triage together.** Assign an inquiry, tag it, add private notes or route it with rules. Invite teammates to individual projects.
+- **Get the right email.** Verify your mailbox, edit the subject and choose all answers, selected fields or a summary. Preview the message before saving.
+- **Keep a way back.** Compare form versions, recover deleted responses, export CSV or JSON and [rehearse recovery](OPERATIONS.md).
+
+## Formnyx or a managed form backend?
+
+Pick Formnyx when you want the endpoint, dashboard and response database in your own account. If you prefer a provider to operate the service, compare [Formspree](https://help.formspree.io/articles/account-management/account-limits), [Web3Forms](https://web3forms.com/pricing) and [Formspark](https://formspark.io/pricing). [Compare allowances and see the migration steps](docs/compare.md).
 
 ## Run locally
 
@@ -82,7 +93,7 @@ Open [127.0.0.1:5173](http://127.0.0.1:5173) and use the bootstrap value from th
 | Path | Purpose |
 |---|---|
 | [src](src) | React and Astryx dashboard, form studio and team inbox |
-| [worker](worker) | Hono routes, D1 operations, email providers and queue consumers |
+| [worker](worker) | Hono routes, D1 operations, email alerts and queue consumers |
 | [shared](shared) | Form validation, rules and provider definitions |
 | [migrations](migrations) | Ordered D1 schema changes |
 | [public](public) | Hosted form client and static security headers |

@@ -84,6 +84,10 @@ Test real event subscriptions, verified recipients, redirects and native Access 
 
 ## Build a form with AI
 
+Each explicit generation attempts one inference. The builder accepts up to 1,500 prompt characters and requests at most 1,024 output tokens. A short text brief normally needs less input than a reference image. Failed requests after reservation count toward the daily budget. There is no automatic paid retry.
+
+Formnyx accepts 1–15 fields, generates field keys locally and checks the result against the Studio schema. Use the final keys from **Share** when integrating with a website. Drafts with missing choices, repeated labels, common placeholders or recognizable credential requests can be rejected. These checks cannot guarantee that the draft follows the brief or catch every sensitive request, especially across languages. Review every field and the confirmation text before publishing. For a long form, start with the essential fields and add the rest in Studio.
+
 Choose **Forms → Build with AI**. Start with a sample prompt or write your own. For example, “Create a workshop signup with required name and email, a choice of morning or afternoon and an optional accessibility request.” Click **Generate preview**, try the controls, then choose **Open draft in Studio**. Back keeps your prompt for another attempt.
 
 Standard production builds add the Workers AI binding named `AI` unless the build variable `FORMNYX_DISABLE_AI=1` is set. Existing custom bindings are preserved. Development and local tests do not add a remote binding. Check the built configuration with `npx wrangler deploy --dry-run`. Existing installations need updated code and a rebuild.

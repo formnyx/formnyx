@@ -596,6 +596,37 @@ export default function Studio({
                     receive a JSON receipt. Check Inbox before retrying a
                     network error.
                   </small>
+                  {form.live.fields.length > 0 && (
+                    <details>
+                      <summary>Published field keys</summary>
+                      <p>
+                        Use each key as the HTML input name or JSON property.{" "}
+                        {form.live.strict
+                          ? "Only these fields are accepted."
+                          : "Additional fields are allowed."}
+                      </p>
+                      <dl style={{ overflowWrap: "anywhere" }}>
+                        {form.live.fields.map((f) => (
+                          <div key={f.key}>
+                            <dt>
+                              {f.label}
+                              {f.required ? " · Required" : ""}
+                            </dt>
+                            <dd>
+                              <code>{f.key}</code> · {f.type}
+                              {f.options?.length
+                                ? " · " + f.options.join(" / ")
+                                : ""}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <CopyRow
+                        label="Published fields JSON"
+                        value={JSON.stringify(form.live.fields)}
+                      />
+                    </details>
+                  )}
                   <CopyRow
                     label="JavaScript submission"
                     value={submissionExample(link(form))}

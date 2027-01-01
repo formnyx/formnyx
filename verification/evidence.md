@@ -1,5 +1,9 @@
 # Verification record
 
+## 1 January 2027 · AI draft quality and sharing
+
+60 Node tests passed. The production build, binding dry run and local site check passed. Both Chrome setup flows passed with synthetic data. The password setup run also checked that the published contact form exposed the expected three field keys and email type under Share. The Python suite initially skipped four encryption cases. A separate run with age 1.4.0 passed all 14. See [draft validation, example token counts and remaining hosted checks](ai.md). Provider output was simulated. No hosted inference, deployment, real email or release was performed.
+
 ## 1 January 2027 · Response emails
 
 56 Node tests passed, including HTML escaping, header safety, published labels, long answers, provider payloads, old configurations, verification isolation and retries. Local Chrome captured an alert with a synthetic email and message, opened the linked response in a signed-in session, then switched answer delivery off and verified the retried email excluded the answers. The HTML preview fit 360 and 640 pixel widths. No live mail sent. Check final rendering in Gmail and other target clients before release.

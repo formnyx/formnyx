@@ -354,6 +354,18 @@ try {
   const endpoint = await page
     .getByLabel("POST endpoint", { exact: true })
     .inputValue();
+  await page.getByText("Published field keys", { exact: true }).click();
+  const publishedFields = JSON.parse(
+    await page
+      .getByLabel("Published fields JSON", { exact: true })
+      .inputValue(),
+  );
+  assert.deepEqual(
+    publishedFields.map((f) => f.key),
+    ["name", "email", "message"],
+  );
+  assert.equal(publishedFields[1].type, "email");
+  await page.getByText("Published field keys", { exact: true }).click();
   await capture("studio", true);
   const publicPage = await browser.newPage({
     javaScriptEnabled: false,
