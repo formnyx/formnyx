@@ -130,7 +130,11 @@ test("provider rejection, lost response, throttling and redirects have bounded o
   assert.ok(calls.every((c) => c.redirect === "manual"));
 });
 
-import { responseMail } from "../worker/response-mail.ts";
+import {
+  defaultTemplate,
+  mailTemplate,
+  responseMail,
+} from "../shared/response-mail.ts";
 const row = {
   origin: "https://forms.example.org",
   project: "p",
@@ -218,4 +222,39 @@ test("existing connections stay summary-only until enabled and verification neve
     assert.equal(text.includes("ABCD1234"), verify);
     assert.ok(!subject.includes("visitor@example.org"));
   }
+});
+
+test("custom alerts filter answers, escape copy and restore the default", () => {
+  const template = mailTemplate.parse({
+    ...defaultTemplate,
+    subject: "{form} | {id}",
+    intro: "Review <b>{form}</b>",
+    button: "Review & assign",
+    keys: ["email"],
+    showProject: false,
+    showTime: false,
+  });
+  const mail = responseMail(row, true, template);
+  assert.equal(mail.subject, "Contact  Form | DB102837");
+  assert.match(mail.html, /Review &lt;b&gt;Contact  Form&lt;\/b&gt;/);
+  assert.match(mail.html, /Review &amp; assign/);
+  assert.match(mail.text, /visitor@example.org/);
+  assert.doesNotMatch(mail.html + mail.text, /Studio|1970|Hello|agreed/);
+  assert.deepEqual(
+    responseMail(row, true),
+    responseMail(row, true, defaultTemplate),
+  );
+  assert.equal(
+    mailTemplate.safeParse({ ...template, subject: "Hello\r\nBcc: someone" })
+      .success,
+    false,
+  );
+  assert.equal(
+    mailTemplate.safeParse({ ...template, keys: [] }).success,
+    false,
+  );
+  assert.equal(
+    mailTemplate.safeParse({ ...template, to: "other@example.org" }).success,
+    false,
+  );
 });

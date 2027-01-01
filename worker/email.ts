@@ -1,9 +1,15 @@
+import { mailTemplate } from "../shared/response-mail.ts";
 import { emailGuides } from "../shared/email-guides.ts";
 import { z } from "zod";
 import type { Outcome } from "./provider.ts";
 
 export const mailbox = z.email().max(254);
-const address = { from: mailbox, to: mailbox, answers: z.boolean().optional() };
+const address = {
+  from: mailbox,
+  to: mailbox,
+  answers: z.boolean().optional(),
+  template: mailTemplate.optional(),
+};
 const token = z
   .string()
   .min(16)
@@ -41,8 +47,11 @@ export function decodeEmail(env: Env, plain: string): EmailConfig {
   if (Array.isArray(c)) {
     if (
       !configured(env) ||
-      (plain !== JSON.stringify([env.EMAIL_FROM, env.EMAIL_TO]) &&
-        plain !== JSON.stringify([env.EMAIL_FROM, env.EMAIL_TO, true]))
+      c[0] !== env.EMAIL_FROM ||
+      c[1] !== env.EMAIL_TO ||
+      c.length < 2 ||
+      c.length > 4 ||
+      (c.length >= 3 && typeof c[2] !== "boolean")
     )
       throw Error("Configuration changed");
     return {
@@ -50,6 +59,7 @@ export function decodeEmail(env: Env, plain: string): EmailConfig {
       from: env.EMAIL_FROM!,
       to: env.EMAIL_TO!,
       answers: c[2] === true,
+      template: mailTemplate.optional().parse(c[3]),
     };
   }
   return emailConfig.parse(c);

@@ -1,4 +1,4 @@
-import type { ResponseMail } from "./response-mail.ts";
+import type { ResponseMail } from "../shared/response-mail.ts";
 import { providerKey } from "./mail-events.ts";
 import { notify, type Destination } from "./provider.ts";
 const ready = "(SELECT maintenance FROM installation WHERE id=1)=0";

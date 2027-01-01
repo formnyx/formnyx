@@ -1,4 +1,4 @@
-import { responseMail, type ResponseMail } from "./response-mail.ts";
+import { responseMail, type ResponseMail } from "../shared/response-mail.ts";
 import { z } from "zod";
 export const hook = z
   .string()
@@ -121,7 +121,7 @@ export async function notify(
         receipt,
         false,
         !test && submission
-          ? responseMail(submission, config.answers === true)
+          ? responseMail(submission, config.answers === true, config.template)
           : undefined,
       );
     }

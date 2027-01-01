@@ -1,3 +1,30 @@
+import { z } from "zod";
+const short = z
+  .string()
+  .trim()
+  .min(1)
+  .max(120)
+  .regex(/^[^\x00-\x1f\x7f-\x9f\u2028\u2029]+$/);
+export const mailTemplate = z
+  .object({
+    subject: short,
+    intro: z.string().trim().max(600),
+    button: short.max(48),
+    showProject: z.boolean(),
+    showTime: z.boolean(),
+    keys: z.array(z.string().trim().min(1).max(128)).min(1).max(50).nullable(),
+  })
+  .strict();
+export type MailTemplate = z.infer<typeof mailTemplate>;
+export const defaultTemplate: MailTemplate = {
+  subject: "New response · {form} · #{id}",
+  intro: "",
+  button: "Open response",
+  showProject: true,
+  showTime: true,
+  keys: null,
+};
+
 export type ResponseMail = {
   origin: string | null;
   project: string;
@@ -22,20 +49,37 @@ const line = (s: string) =>
     )
     .trim();
 
-export function responseMail(row: ResponseMail, include: boolean) {
+export function responseMail(
+  row: ResponseMail,
+  include: boolean,
+  template: MailTemplate = defaultTemplate,
+) {
   const config = JSON.parse(row.config);
   const name = line(config.name || "Form").slice(0, 100);
   const ref = line(row.submission).slice(0, 8).toUpperCase();
-  const subject = "New response · " + name + " · #" + ref;
+
   const time = new Date(row.created).toUTCString().replace("GMT", "UTC");
   const project = line(row.projectName);
+  const expand = (s: string) =>
+    s.replace(/\{(form|project|id)\}/g, (_, key: string) =>
+      key === "form" ? name : key === "project" ? project : ref,
+    );
+  const subject =
+    Array.from(line(expand(template.subject)))
+      .slice(0, 200)
+      .join("") || "New response";
+  const intro = expand(template.intro).slice(0, 2400);
+  const meta = [
+    template.showProject ? project : "",
+    template.showTime ? time : "",
+  ].filter(Boolean);
   const url =
     row.origin && /^https?:\/\//.test(row.origin)
       ? new URL("/app/inbox", row.origin)
       : null;
   url?.searchParams.set("project", row.project);
   url?.searchParams.set("response", row.submission);
-  const text = ["Formnyx · " + project, subject, time];
+  const text = ["Formnyx", subject, name, ...meta, intro].filter(Boolean);
   let rows = "",
     clipped = false;
   if (include) {
@@ -47,6 +91,7 @@ export function responseMail(row: ResponseMail, include: boolean) {
     );
     for (const [key, value] of Object.entries(JSON.parse(row.payload))) {
       if (key.startsWith("_form_") || key === "cf-turnstile-response") continue;
+      if (template.keys && !template.keys.includes(key)) continue;
       const label = line(labels.get(key) || key);
       const raw =
         typeof value === "string"
@@ -80,10 +125,12 @@ export function responseMail(row: ResponseMail, include: boolean) {
     : rows
       ? ""
       : include
-        ? "No answers were submitted."
+        ? template.keys
+          ? "No selected fields were submitted."
+          : "No answers were submitted."
         : "Open the response to view submitted answers.";
   if (note) text.push(note);
-  if (url) text.push("Open response: " + url.href);
+  if (url) text.push(template.button + ": " + url.href);
   text.push("Manage email alerts in Formnyx · Alerts.");
   const html = `<!doctype html><html><body style="margin:0;background:#f2f5fa;color:#112849;font:15px/1.5 Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
@@ -92,10 +139,11 @@ export function responseMail(row: ResponseMail, include: boolean) {
 <tr><td style="padding:26px;overflow-wrap:anywhere">
 <div style="color:#035ec9;font-size:12px;letter-spacing:1px;font-weight:bold">NEW RESPONSE · #${esc(ref)}</div>
 <h1 style="margin:6px 0;font-size:24px;line-height:30px">${esc(name)}</h1>
-<div style="color:#52657e;font-size:14px">${esc(project)}<br>${time}</div>
+<div style="color:#52657e;font-size:14px">${meta.map(esc).join("<br>")}</div>
+${intro ? '<p style="white-space:pre-wrap">' + esc(intro) + "</p>" : ""}
 ${rows ? '<table role="presentation" width="100%" cellspacing="0" style="margin-top:18px;border-top:1px solid #e4eaf3;table-layout:fixed">' + rows + "</table>" : ""}
 ${note ? "<p>" + note + "</p>" : ""}
-${url ? '<a style="display:inline-block;background:#075ac4;color:white;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:22px" href="' + esc(url.href) + '">Open response →</a>' : ""}
+${url ? '<a style="display:inline-block;background:#075ac4;color:white;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:22px" href="' + esc(url.href) + '">' + esc(template.button) + " →</a>" : ""}
 <p style="font-size:12px;color:#52657e;margin:20px 0 0">Manage email alerts in Formnyx · Alerts.</p></td></tr></table></td></tr></table></body></html>`;
   return { subject, text: text.join("\n\n"), html };
 }

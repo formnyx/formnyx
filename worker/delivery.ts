@@ -1,3 +1,4 @@
+import { mailTemplate } from "../shared/response-mail.ts";
 import { z } from "zod";
 import { api } from "./identity";
 import {
@@ -97,6 +98,7 @@ api.get(base, async (c) => {
             ...item,
             provider: config.provider,
             answers: config.answers === true,
+            template: config.template,
             ...(config.provider === "native" && !nativeAllowed(c.env, config)
               ? { unavailable: true }
               : {}),
@@ -191,8 +193,11 @@ api.post(base, async (c) => {
 });
 api.post(base + "/:id/answers", async (c) => {
   fresh(c);
-  const { answers } = z
-    .object({ answers: z.boolean() })
+  const { answers, template } = z
+    .object({
+      answers: z.boolean(),
+      template: mailTemplate.nullable().optional(),
+    })
     .strict()
     .parse(await body(c));
   const id = z.string().min(1).parse(c.req.param("id"));
@@ -206,14 +211,18 @@ api.post(base + "/:id/answers", async (c) => {
   const instance = c.get("instance");
   const plain = await unseal(c.env, instance, target);
   const config = decodeEmail(c.env, plain);
+  const next =
+    template === undefined ? config.template : (template ?? undefined);
   const secret = await seal(
     c.env.APP_MASTER_KEY,
     instance,
     target,
     JSON.stringify(
       Array.isArray(JSON.parse(plain))
-        ? [config.from, config.to, ...(answers ? [true] : [])]
-        : { ...config, answers },
+        ? next
+          ? [config.from, config.to, answers, next]
+          : [config.from, config.to, ...(answers ? [true] : [])]
+        : { ...config, answers, template: next },
     ),
   );
   const [result] = await c.env.DB.batch([
@@ -225,7 +234,15 @@ api.post(base + "/:id/answers", async (c) => {
       ...scope(c),
       target.secret,
     ),
-    log(c, answers ? "email_answers_enabled" : "email_answers_disabled", id),
+    log(
+      c,
+      template !== undefined
+        ? "email_template_updated"
+        : answers
+          ? "email_answers_enabled"
+          : "email_answers_disabled",
+      id,
+    ),
   ]);
   changed(result);
   return c.json({ answers });

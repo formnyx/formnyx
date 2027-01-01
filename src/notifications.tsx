@@ -12,6 +12,8 @@ import {
 import { api, ApiError, date, message } from "./client";
 import { providers, suggestedSender, type Provider } from "../shared/email";
 import "./notifications.css";
+import { MailEditor } from "./mail-editor";
+import type { MailTemplate } from "../shared/response-mail";
 type Target = {
   id: string;
   channel: "email" | "slack";
@@ -19,6 +21,7 @@ type Target = {
   provider?: Provider;
   recipient?: string;
   answers?: boolean;
+  template?: MailTemplate;
   unavailable?: boolean;
   tested?: number;
   attempts?: number | null;
@@ -153,6 +156,7 @@ export function Notifications({
           throw e;
         }
       }
+      if (route.endsWith("/answers")) say("Email content saved.");
       if (result.outcome)
         say(
           result.reason ? emailGuides[result.reason] : outcomes[result.outcome],
@@ -186,25 +190,32 @@ export function Notifications({
               : labels[t.state as keyof typeof labels] || t.state}
           </span>
         </div>
-        {isMail && !t.unavailable && t.state === "active" && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={!!t.answers}
-              disabled={!owner || busy}
-              onChange={(e) =>
+        {isMail &&
+          !t.unavailable &&
+          t.state === "active" &&
+          (owner ? (
+            <MailEditor
+              key={JSON.stringify([t.id, t.answers, t.template])}
+              template={t.template}
+              answers={!!t.answers}
+              busy={busy}
+              save={(answers, template) =>
                 void act(
                   route + "/answers",
-                  e.target.checked
-                    ? "Send submitted answers to this verified mailbox, including pending alerts and retries?"
+                  answers &&
+                    (!t.answers ||
+                      (t.template?.keys &&
+                        JSON.stringify(t.template.keys) !==
+                          JSON.stringify(template?.keys)))
+                    ? "Send the selected answers to this verified mailbox, including queued alerts and retries?"
                     : undefined,
-                  { answers: e.target.checked },
+                  { answers, template },
                 )
               }
             />
-            Include submitted answers in emails
-          </label>
-        )}
+          ) : (
+            <small>{t.answers ? "Answers included" : "Answers hidden"}</small>
+          ))}
         {t.unavailable && (
           <p role="alert">
             Restore the EMAIL binding and address restrictions, or disconnect

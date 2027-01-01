@@ -1259,6 +1259,32 @@ try {
   await click("Verify and enable");
   await page.getByText("Active", { exact: true }).waitFor();
   assert.equal((await capabilities()).state, "ready");
+  await page.getByText("Edit email content", { exact: true }).click();
+  const editor = page.locator(".mail-editor");
+  const subject = editor.getByLabel("Email subject");
+  await expect(subject).toHaveValue("New response · {form} · #{id}");
+  await subject.fill("Inquiry for {form}");
+  await editor.getByLabel("Opening message").fill("Please review {form}");
+  await editor.getByLabel("Submitted answers").selectOption("some");
+  await expect(editor.getByText("Save email content")).toBeDisabled();
+  await editor.getByLabel(/Field keys/).fill("email");
+  const preview = editor.frameLocator("iframe");
+  await expect(
+    preview.getByText("Please review Project inquiry"),
+  ).toBeVisible();
+  await expect(preview.getByText("sam@example.org")).toBeVisible();
+  await expect(preview.getByText("Sam Rivera")).toHaveCount(0);
+  await editor.getByText("Save email content").click();
+  await page.getByText("Email content saved.").waitFor();
+  await expect
+    .poll(async () => (await settings()).targets[0].template?.keys)
+    .toEqual(["email"]);
+  await page.reload();
+  await page.getByText("Edit email content", { exact: true }).click();
+  await expect(subject).toHaveValue("Inquiry for {form}");
+  await editor.getByText("Restore defaults").click();
+  await expect(subject).toHaveValue("New response · {form} · #{id}");
+  await editor.getByText("Cancel", { exact: true }).click();
   console.log("Setup Center permissions, deep link and email evidence passed");
   assert.equal((await request(mail + "/enable", { code })).status(), 409);
   assert.equal(
@@ -1277,7 +1303,8 @@ try {
   const messages = await simulatedMessages(3);
   assert.equal(messages.length, 3);
   const alert = messages.find((m) => m.includes(data.email));
-  assert.ok(alert?.includes(data.message));
+  assert.ok(alert?.includes("Please review Contact us"));
+  assert.ok(!alert.includes(data.message));
   assert.ok(alert.includes("response=" + history[0].submission));
   const linked = await browser.newPage({
     storageState: await page.context().storageState(),
