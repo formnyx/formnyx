@@ -132,18 +132,32 @@ export function responseMail(
   if (note) text.push(note);
   if (url) text.push(template.button + ": " + url.href);
   text.push("Manage email alerts in Formnyx · Alerts.");
-  const html = `<!doctype html><html><body style="margin:0;background:#f2f5fa;color:#112849;font:15px/1.5 Arial,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:white;border:1px solid #dce4ef;border-radius:14px;overflow:hidden;table-layout:fixed;text-align:left">
-<tr><td style="background:#112849;padding:20px 26px;color:white;font-size:19px;font-weight:bold"><span style="color:#ff8734">◢</span> Formnyx</td></tr>
-<tr><td style="padding:26px;overflow-wrap:anywhere">
-<div style="color:#035ec9;font-size:12px;letter-spacing:1px;font-weight:bold">NEW RESPONSE · #${esc(ref)}</div>
+  const html =
+    mailLayout(`<div style="color:#035ec9;font-size:12px;letter-spacing:1px;font-weight:bold">NEW RESPONSE · #${esc(ref)}</div>
 <h1 style="margin:6px 0;font-size:24px;line-height:30px">${esc(name)}</h1>
 <div style="color:#52657e;font-size:14px">${meta.map(esc).join("<br>")}</div>
 ${intro ? '<p style="white-space:pre-wrap">' + esc(intro) + "</p>" : ""}
 ${rows ? '<table role="presentation" width="100%" cellspacing="0" style="margin-top:18px;border-top:1px solid #e4eaf3;table-layout:fixed">' + rows + "</table>" : ""}
 ${note ? "<p>" + note + "</p>" : ""}
 ${url ? '<a style="display:inline-block;background:#075ac4;color:white;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;margin-top:22px" href="' + esc(url.href) + '">' + esc(template.button) + " →</a>" : ""}
-<p style="font-size:12px;color:#52657e;margin:20px 0 0">Manage email alerts in Formnyx · Alerts.</p></td></tr></table></td></tr></table></body></html>`;
+<p style="font-size:12px;color:#52657e;margin:20px 0 0">Manage email alerts in Formnyx · Alerts.</p>`);
   return { subject, text: text.join("\n\n"), html };
+}
+
+function mailLayout(content: string) {
+  return `<!doctype html><html><body style="margin:0;background:#f2f5fa;color:#112849;font:15px/1.5 Arial,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px;background:white;border:1px solid #dce4ef;border-radius:14px;overflow:hidden;table-layout:fixed;text-align:left">
+<tr><td style="background:#112849;padding:20px 26px;color:white;font-size:19px;font-weight:bold"><span style="color:#ff8734">◢</span> Formnyx</td></tr>
+<tr><td style="padding:26px;overflow-wrap:anywhere">
+${content}</td></tr></table></td></tr></table></body></html>`;
+}
+
+export function verificationMail(code: string) {
+  return mailLayout(`<div style="color:#035ec9;font-size:12px;letter-spacing:1px;font-weight:bold">EMAIL SETUP</div>
+<h1 style="margin:6px 0;font-size:24px;line-height:30px">Verify your email alerts</h1>
+<p>Open Alerts in Formnyx, enter this code and select <strong>Verify and enable</strong>.</p>
+<div style="background:#eef5ff;border-radius:8px;text-align:center;padding:16px;font:bold 26px monospace;letter-spacing:3px">${esc(code)}</div>
+<p>Expires in 15 minutes. After verification, new live submissions will use your response template.</p>
+<p style="color:#52657e;font-size:13px">If you didn’t request this code, ignore this email.</p>`);
 }

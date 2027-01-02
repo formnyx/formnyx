@@ -94,7 +94,7 @@ export async function notify(
     ? code
       ? "Your Formnyx verification code is " +
         code +
-        ". It expires in 15 minutes. If you did not request this, ignore this email."
+        ". Enter it in Alerts and select Verify and enable within 15 minutes. New live submissions will then use your response template. If you did not request this, ignore this email."
       : "Formnyx notification test. No response data was sent."
     : "A new response is available in your Formnyx inbox.";
   let target: string;
@@ -123,6 +123,7 @@ export async function notify(
         !test && submission
           ? responseMail(submission, config.answers === true, config.template)
           : undefined,
+        code,
       );
     }
     if (!hook.safeParse(target).success) return "failed";

@@ -1,3 +1,4 @@
+import { verificationMail } from "../shared/response-mail.ts";
 import { mailTemplate } from "../shared/response-mail.ts";
 import { emailGuides } from "../shared/email-guides.ts";
 import { z } from "zod";
@@ -83,6 +84,7 @@ export async function sendEmail(
   receipt?: (messageId: string) => void,
   weekly = false,
   response?: { subject: string; text: string; html: string },
+  verificationCode?: string,
 ): Promise<Outcome> {
   const { from, to } = c;
   let subject = weekly
@@ -97,6 +99,7 @@ export async function sendEmail(
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;") +
     "</p>";
+  if (test && verificationCode) html = verificationMail(verificationCode);
   if (response && !test && !weekly) ({ subject, text, html } = response);
   if (c.provider === "native") {
     if (!nativeAllowed(env, c)) return "failed";

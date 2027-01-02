@@ -1,5 +1,11 @@
 # Verification record
 
+## 2 January 2027 · Free installation follow-up
+
+After account capacity became available, a second isolated Free installation completed with the default five-minute schedule and both queue bindings. No existing schedule needed to be paused. Owner claim returned 201. The recipient confirmed the verification message, activated alerts and confirmed both synthetic answers and the inbox button in the live response email. One form was published and two requests sharing a key returned 201 then 200. D1 showed one receipt and one accepted delivery.
+
+After the verification message layout changed, a redeploy preserved login and the receipt with the setup secret removed. An encrypted kit restored the receipt offline. The new verification layout was tested locally. This exercise used Wrangler with private test routing, not the hosted Deploy button. The test-only access gate means inbox navigation from an ordinary email client was not tested. AI remains preview. Hosted image inference, large recovery windows, prolonged outage behavior and optional integrations are outside this validation.
+
 ## 2 January 2027 · v1.0.0 candidate
 
 An isolated Wrangler install used dedicated Free D1 and Queues resources, separate rate limits and a temporary request gate around the built Worker. No live customer data. Password-only claim returned 201. After a redeploy and removing the setup secret, sign-in returned 200 and both submissions remained. Encrypted recovery restored one synthetic receipt before the AI fix and two after redeploy into fresh offline SQLite databases (application 1.0.0, schema 13). This tests export and offline recovery, not production cutover.

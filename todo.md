@@ -9,6 +9,11 @@
 
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
+## 1.0 evidence
+
+- [x] Confirm the default Free schedule and queue bindings, password claim, secret removal, login after redeploy, one delivery for a retried POST, recipient-confirmed answers and inbox button, and offline encrypted restore. See [hosted evidence](verification/evidence.md).
+- [x] Exercise both text models on the hosted waitlist prompt and handle Granite chat completions. Keep the full matrix below open for AI preview.
+
 ## Form creation and setup
 
 - [x] Validate generated drafts against native controls, HTML and JSON inputs. [Local evidence and hosted test prompts](verification/ai.md).

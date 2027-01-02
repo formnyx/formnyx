@@ -57,6 +57,12 @@ test("email sends only to the tested address pair", async () => {
       send: async (m) => {
         calls++;
         assert.equal(m.to, "test@example.org");
+        if (calls === 2) {
+          assert.match(m.text, /code is 1234ABCD/);
+          assert.match(m.html, /Verify and enable/);
+          assert.match(m.html, /1234ABCD/);
+          assert.doesNotMatch(m.html, /NEW RESPONSE/);
+        }
         return { messageId: "ok" };
       },
     },
@@ -72,7 +78,11 @@ test("email sends only to the tested address pair", async () => {
     ),
   };
   assert.equal(await notify(e, "i", dest, true), "accepted");
+  assert.equal(
+    await notify(e, "i", dest, true, "test", "1234ABCD"),
+    "accepted",
+  );
   e.EMAIL_TO = "other@example.org";
   assert.equal(await notify(e, "i", dest, false), "failed");
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
 });
