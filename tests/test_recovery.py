@@ -18,7 +18,7 @@ class Fixture(Source):
         self.closed = False
         self.started = False
         self.pages = 10
-        self.schema_version = 13
+        self.schema_version = 14
         self.grant = dict(exportId=str(uuid4()), installationId=uuid4().hex, token="local")
         self.rows = {table: [] for table in FIELDS}
         org, project, form, version, response = [str(uuid4()) for _ in range(5)]
@@ -68,7 +68,7 @@ class Recovery(unittest.TestCase):
         }
         omitted = {
             "user": {"image", "updatedAt", "createdAt", "emailVerified"},
-            "destinations": {"secret"},
+            "destinations": {"secret","recipient_key","routing_rev","digest_owner","forms_json","nickname"},
             "deliveries": {"lease", "due", "fence", "diagnostic", "provider_key", "mail_status", "mail_at"},
         }
         root = Path(__file__).resolve().parents[1]
@@ -142,7 +142,7 @@ class Recovery(unittest.TestCase):
                 self.assertEqual(json.loads(data), self.source.rows[kind][0])
 
     def test_unknown_schema_releases_freeze(self):
-        self.source.schema_version = 14
+        self.source.schema_version = 15
         with self.assertRaises(ValueError):
             self.source.snapshot(self.folder, "test", "")
         self.assertTrue(self.source.closed)

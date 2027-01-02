@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { mailTemplate } from "../shared/response-mail.ts";
 import { z } from "zod";
 import { api } from "./identity";
@@ -54,7 +55,7 @@ api.get(base, async (c) => {
     ),
     sql(
       c,
-      `SELECT id,channel,state,created,tested,project,secret,
+      `SELECT id,channel,state,created,tested,project,secret,nickname,forms_json,routing_rev,
         (SELECT attempts FROM email_confirmations WHERE destination=destinations.id) AS attempts,
         (SELECT expires FROM email_confirmations WHERE destination=destinations.id) AS expires
         FROM destinations WHERE project=? AND ${allowed("destinations.project")} AND state!='disabled'`,
@@ -62,7 +63,7 @@ api.get(base, async (c) => {
     ),
     sql(
       c,
-      `SELECT d.id,t.channel,d.state,d.submission,d.diagnostic,d.mail_status,d.mail_at,d.due,d.updated,d.attempts,t.state='active' AS active FROM deliveries d JOIN destinations t ON t.id=d.destination WHERE d.project=? AND ${allowed("d.project")} ${issues ? "AND (d.state IN ('failed','unknown') OR d.mail_status IN ('failed','bounced','rejected'))" : ""} ${after ? "AND (d.updated,d.id)<(?,?)" : ""} ORDER BY d.updated DESC,d.id DESC LIMIT 26`,
+      `SELECT d.id,t.channel,t.nickname,d.state,d.submission,d.diagnostic,d.mail_status,d.mail_at,d.due,d.updated,d.attempts,t.state='active' AS active FROM deliveries d JOIN destinations t ON t.id=d.destination WHERE d.project=? AND ${allowed("d.project")} ${issues ? "AND (d.state IN ('failed','unknown') OR d.mail_status IN ('failed','bounced','rejected'))" : ""} ${after ? "AND (d.updated,d.id)<(?,?)" : ""} ORDER BY d.updated DESC,d.id DESC LIMIT 26`,
       ...scope(c),
       ...(after ?? []),
     ),
@@ -78,6 +79,9 @@ api.get(base, async (c) => {
     targets: await Promise.all(
       (
         targets.results as (Destination & {
+          nickname: string | null;
+          forms_json: string | null;
+          routing_rev: number;
           created: number;
           tested: number;
           attempts: number | null;
@@ -96,6 +100,9 @@ api.get(base, async (c) => {
           const [name, domain] = config.to.split("@");
           return {
             ...item,
+            nickname: row.nickname,
+            forms: row.forms_json === null ? null : JSON.parse(row.forms_json),
+            revision: row.routing_rev,
             provider: config.provider,
             answers: config.answers === true,
             template: config.template,
@@ -122,6 +129,59 @@ api.get(base, async (c) => {
         : null,
   });
 });
+const selection = z.array(z.string().min(1).max(80)).max(250).nullable();
+async function validateForms(c: C, forms: string[] | null) {
+  if (!forms?.length) return;
+  const row = await sql(
+    c,
+    `SELECT count(*) n FROM forms WHERE project=? AND id IN (SELECT value FROM json_each(?)) AND ${owner("forms.project")}`,
+    c.req.param("p"),
+    JSON.stringify(forms),
+    c.get("user"),
+  ).first<{ n: number }>();
+  if (row?.n !== forms.length)
+    throw new Problem(
+      422,
+      "INVALID_SCOPE",
+      "Select distinct forms in this project.",
+    );
+}
+api.get(base + "/forms", async (c) => {
+  const rows = await sql(
+    c,
+    `SELECT id,name,status FROM forms WHERE project=? AND ${owner("forms.project")} ORDER BY name,id`,
+    ...scope(c),
+  ).all();
+  return c.json({ items: rows.results });
+});
+api.post(base + "/:id/routing", async (c) => {
+  fresh(c);
+  const { forms, revision } = z
+    .object({ forms: selection, revision: z.number().int().nonnegative() })
+    .strict()
+    .parse(await body(c));
+  await validateForms(c, forms);
+  const id = z.string().min(1).parse(c.req.param("id"));
+  const [r] = await c.env.DB.batch([
+    sql(
+      c,
+      `UPDATE destinations SET forms_json=?,routing_rev=routing_rev+1 WHERE id=? AND project=? AND channel='email' AND state!='disabled' AND routing_rev=? AND ${owner("destinations.project")}`,
+      forms === null ? null : JSON.stringify(forms),
+      id,
+      c.req.param("p"),
+      revision,
+      c.get("user"),
+    ),
+    log(c, "notification_routed", id),
+  ]);
+  if (!r.meta.changes)
+    throw new Problem(
+      409,
+      "ROUTE_CHANGED",
+      "Refresh Alerts and check the latest selection.",
+    );
+  return c.json({ ok: true });
+});
 api.post(base, async (c) => {
   fresh(c);
   const parsed = z
@@ -129,6 +189,8 @@ api.post(base, async (c) => {
       z
         .object({
           channel: z.literal("email"),
+          nickname: z.string().trim().max(60).optional(),
+          forms: selection.optional(),
           answers: z.boolean().optional(),
           config: emailConfig.optional(),
         })
@@ -157,6 +219,31 @@ api.post(base, async (c) => {
       "Check the EMAIL binding and any EMAIL_FROM or EMAIL_TO restrictions.",
     );
   const d = { id: uuid(), project: c.req.param("p"), channel: data.channel };
+  let fingerprint: string | null = null;
+  if (data.channel === "email") {
+    await validateForms(c, data.forms ?? null);
+    const to = (data.config?.to ?? c.env.EMAIL_TO!).toLowerCase();
+    fingerprint = createHmac("sha256", c.env.APP_MASTER_KEY)
+      .update(d.project + "/" + to)
+      .digest("hex");
+    const prior = await sql(
+      c,
+      `SELECT id,channel,project,secret FROM destinations WHERE project=? AND state!='disabled' AND channel='email' AND recipient_key IS NULL AND ${owner("destinations.project")}`,
+      ...scope(c),
+    ).first<Destination>();
+    if (
+      prior &&
+      decodeEmail(
+        c.env,
+        await unseal(c.env, c.get("instance"), prior),
+      ).to.toLowerCase() === to
+    )
+      throw new Problem(
+        409,
+        "DUPLICATE_MAILBOX",
+        "Edit the existing recipient’s form selection.",
+      );
+  }
   const secret = await seal(
     c.env.APP_MASTER_KEY,
     c.get("instance"),
@@ -179,15 +266,26 @@ api.post(base, async (c) => {
   const [r] = await c.env.DB.batch([
     sql(
       c,
-      `INSERT OR IGNORE INTO destinations(id,project,channel,secret,state,created) SELECT ?,id,?,?,'draft',? FROM projects WHERE id=? AND ${owner("projects.id")}`,
+      `INSERT OR IGNORE INTO destinations(id,project,channel,secret,state,created,forms_json,nickname,recipient_key,digest_owner) SELECT ?,id,?,?,'draft',?,?,?,?,NOT EXISTS(SELECT 1 FROM destinations t WHERE t.project=projects.id AND t.channel='email' AND t.state!='disabled') FROM projects WHERE id=? AND ${owner("projects.id")}`,
       d.id,
       d.channel,
       secret,
       Date.now(),
+      data.channel === "email" && data.forms
+        ? JSON.stringify(data.forms)
+        : null,
+      data.channel === "email" ? data.nickname || null : null,
+      fingerprint,
       ...scope(c),
     ),
     log(c, "destination_created", d.id),
   ]);
+  if (!r.meta.changes && data.channel === "email")
+    throw new Problem(
+      409,
+      "DUPLICATE_MAILBOX",
+      "Check your project permissions or edit the existing mailbox.",
+    );
   changed(r);
   return c.json({ id: d.id }, 201);
 });
@@ -365,7 +463,7 @@ api.post(base + "/:id/:action", async (c) => {
   const q = replay
     ? sql(
         c,
-        `UPDATE deliveries SET state='pending',due=?,updated=?,attempts=0,diagnostic=NULL,provider_key=NULL,mail_status=NULL,mail_at=NULL WHERE id=? AND project=? AND ${review ? owner("deliveries.project") : allowed("deliveries.project")} AND ${review ? "state='unknown' AND updated=?" : "state='failed'"} AND EXISTS(SELECT 1 FROM destinations WHERE id=deliveries.destination AND state='active') AND EXISTS(SELECT 1 FROM submissions WHERE id=deliveries.submission AND deleted IS NULL AND status!='spam')`,
+        `UPDATE deliveries SET state='pending',due=?,updated=?,attempts=0,diagnostic=NULL,provider_key=NULL,mail_status=NULL,mail_at=NULL WHERE id=? AND project=? AND ${review ? owner("deliveries.project") : allowed("deliveries.project")} AND ${review ? "state='unknown' AND updated=?" : "state='failed'"} AND EXISTS(SELECT 1 FROM destinations WHERE id=deliveries.destination AND state='active' AND (forms_json IS NULL OR (SELECT form FROM submissions WHERE id=deliveries.submission) IN (SELECT value FROM json_each(forms_json)))) AND EXISTS(SELECT 1 FROM submissions WHERE id=deliveries.submission AND deleted IS NULL AND status!='spam')`,
         now,
         now,
         id,
@@ -374,7 +472,7 @@ api.post(base + "/:id/:action", async (c) => {
       )
     : sql(
         c,
-        `UPDATE destinations SET state='disabled',secret='' WHERE id=? AND project=? AND ${owner("destinations.project")} AND state!='disabled'`,
+        `UPDATE destinations SET state='disabled',secret='',nickname=NULL,recipient_key=NULL,forms_json=NULL WHERE id=? AND project=? AND ${owner("destinations.project")} AND state!='disabled'`,
         id,
         ...scope(c),
       );

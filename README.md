@@ -25,7 +25,7 @@ Responses live in your D1 database. You manage access, upgrades and backups. [Cl
 1. **Deploy.** Use the button above. Select **Create private Git repository**, name your Worker and create a new D1 database and queue. For public forms, leave Cloudflare Access off or choose **Previews only**.
 2. **Claim your workspace.** Set a unique `OWNER_SETUP_PASSWORD` of 12–128 characters. Open the deployed URL, enter that password and [remove the setup secret](docs/deploy.md#create-your-workspace).
 3. **Choose a starting point.** Open **Forms** and pick a path below. Review your draft in Studio, publish and open **Share**.
-4. **Check delivery.** Send a fictional response through the published page or your website. Find it in **Inbox**. [Connect Cloudflare Email](docs/email.md) if you also want alerts.
+4. **Check delivery.** Send a fictional response through the published page or your website. Find it in **Inbox**. [Connect Cloudflare Email](docs/email.md) to route alerts by project or form. [Check usage](docs/limits.md) across your installation and optionally your Cloudflare account.
 
 | What you have | Where to start |
 | --- | --- |

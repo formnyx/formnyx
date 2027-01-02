@@ -34,11 +34,14 @@ import {
 import { CopyRow } from "./components";
 import { Input } from "./field-preview";
 import { Rules } from "./rules";
+import { FormRecipients } from "./notifications";
 export default function Studio({
+  alertRoot,
   initial,
   members,
   close,
 }: {
+  alertRoot?: string;
   initial: FormDetail;
   members: Member[];
   close: () => void;
@@ -357,6 +360,7 @@ export default function Studio({
           {tab === "Settings" && (
             <div className="stack">
               <h3>Settings</h3>
+              {alertRoot && <FormRecipients root={alertRoot} id={form.id} />}
               {(["name", "description", "submit", "success"] as const).map(
                 (k) => (
                   <label key={k}>

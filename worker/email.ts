@@ -118,7 +118,8 @@ export async function sendEmail(
       const code = (e as { code?: string })?.code || "";
       if (typeof code === "string" && Object.hasOwn(emailGuides, code))
         report?.(code);
-      if (code === "E_RATE_LIMIT_EXCEEDED") return "limited";
+      if (code === "E_DAILY_LIMIT_EXCEEDED" || code === "E_RATE_LIMIT_EXCEEDED")
+        return "limited";
       if (code === "E_EMAIL_SENDING_NOT_READY") return "limited";
       return /^E_(VALIDATION_ERROR|ACCOUNT_SUSPENDED|SENDER_|RECIPIENT_|FIELD_|EMAIL_SENDING_NOT_READY)/.test(
         code,

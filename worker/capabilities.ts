@@ -11,7 +11,7 @@ api.get("/projects/:p/capabilities", async (c) => {
     user = c.get("user");
   const row = await sql(
     c,
-    `SELECT i.last_cron,i.probe_received,t.id,t.project,t.secret,t.state,t.tested,
+    `SELECT i.last_cron,i.probe_received,t.id,t.project,t.secret,t.state,t.tested,t.forms_json,
 EXISTS(SELECT 1 FROM forms WHERE project=p.id) AS createdForm,
 EXISTS(SELECT 1 FROM forms WHERE project=p.id AND status='active' AND version IS NOT NULL) AS published,
 (SELECT max(created) FROM submissions WHERE project=p.id AND test=0 AND deleted IS NULL AND status!='spam') AS received,
@@ -19,7 +19,7 @@ EXISTS(SELECT 1 FROM forms WHERE project=p.id AND status='active' AND version IS
 (SELECT coalesce(mail_status,state) FROM deliveries WHERE destination=t.id AND state IN ('accepted','unknown','failed') ORDER BY updated DESC,id DESC LIMIT 1) AS outcome,
 (SELECT max(updated) FROM deliveries WHERE destination=t.id AND state IN ('accepted','unknown','failed')) AS sent
 FROM projects p CROSS JOIN installation i LEFT JOIN destinations t ON t.project=p.id AND t.channel='email' AND t.state!='disabled'
-WHERE p.id=? AND ${allowed("p.id")}`,
+WHERE p.id=? AND ${allowed("p.id")} ORDER BY (t.state='active' AND t.forms_json IS NOT '[]') DESC,t.created LIMIT 1`,
     p,
     user,
   ).first<{
@@ -33,6 +33,7 @@ WHERE p.id=? AND ${allowed("p.id")}`,
     last_cron: number | null;
     probe_received: number | null;
     state: string | null;
+    forms_json: string | null;
     tested: number | null;
     outcome: string | null;
     sent: number | null;
@@ -93,7 +94,7 @@ WHERE p.id=? AND ${allowed("p.id")}`,
   }
   const state = unavailable
     ? "error"
-    : row.state !== "active"
+    : row.state !== "active" || row.forms_json === "[]"
       ? row.state === "testing"
         ? "verifying"
         : "needs_action"
@@ -108,29 +109,31 @@ WHERE p.id=? AND ${allowed("p.id")}`,
     state,
     detail: unavailable
       ? "Restore the email binding or reconnect in Alerts"
-      : state === "error"
-        ? row.outcome === "bounced"
-          ? "Mail bounced. Check the recipient in Alerts"
-          : row.outcome === "rejected"
-            ? "Mail rejected. Check the sender in Alerts"
-            : row.outcome === "deferred"
-              ? "Mail delayed. Wait for the receiving server"
-              : row.outcome === "failed"
-                ? "Last delivery failed"
-                : "Delivery unconfirmed"
-        : state === "degraded"
-          ? "No recent delivery evidence"
-          : state === "ready"
-            ? row.sent
-              ? row.outcome === "delivered"
-                ? "Recipient server accepted the message"
-                : "Provider accepted last delivery"
-              : "Recipient verified"
-            : row.state === "tested"
-              ? "Enter the verification code"
-              : row.state === "testing"
-                ? "Sending verification"
-                : "Connect and verify an inbox",
+      : row.state === "active" && row.forms_json === "[]"
+        ? "Delivery paused. Select forms in Alerts"
+        : state === "error"
+          ? row.outcome === "bounced"
+            ? "Mail bounced. Check the recipient in Alerts"
+            : row.outcome === "rejected"
+              ? "Mail rejected. Check the sender in Alerts"
+              : row.outcome === "deferred"
+                ? "Mail delayed. Wait for the receiving server"
+                : row.outcome === "failed"
+                  ? "Last delivery failed"
+                  : "Delivery unconfirmed"
+          : state === "degraded"
+            ? "No recent delivery evidence"
+            : state === "ready"
+              ? row.sent
+                ? row.outcome === "delivered"
+                  ? "Recipient server accepted the message"
+                  : "Provider accepted last delivery"
+                : "Recipient verified"
+              : row.state === "tested"
+                ? "Enter the verification code"
+                : row.state === "testing"
+                  ? "Sending verification"
+                  : "Connect and verify an inbox",
   });
   checks.push({
     id: "spam",

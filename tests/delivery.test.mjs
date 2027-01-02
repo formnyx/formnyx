@@ -55,7 +55,7 @@ test("notification jobs are atomic, scoped, fenced and recoverable", async (t) =
     JSON.stringify([env.EMAIL_FROM, env.EMAIL_TO]),
   );
   db.prepare(
-    "INSERT INTO destinations VALUES ('x','p','email',?,'active',0,0),('y','other','email','other','active',0,0)",
+    "INSERT INTO destinations(id,project,channel,secret,state,created,tested) VALUES ('x','p','email',?,'active',0,0),('y','other','email','other','active',0,0)",
   ).run(key);
   const submit = (id, test = 0) =>
     db

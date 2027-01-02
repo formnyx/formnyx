@@ -1,0 +1,46 @@
+.usage {
+  max-width: 980px;
+}
+.usage .row {
+  flex-wrap: wrap;
+}
+.usage-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+}
+.usage-metric {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid #dce4ef;
+  border-radius: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.usage-metric span {
+  font-size: 13px;
+  font-weight: 600;
+}
+.usage-metric strong {
+  font-size: 22px;
+  letter-spacing: -0.4px;
+  font-variant-numeric: tabular-nums;
+}
+.usage-metric progress {
+  height: 10px;
+  width: 100%;
+  accent-color: #0860ce;
+}
+.usage-metric progress.warning {
+  accent-color: #aa4c10;
+}
+.usage summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.usage details p {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}

@@ -33,3 +33,48 @@ api.get("/projects/:p/views", async (c) => {
   ).all();
   return c.json({ enabled: true, items: data.results });
 });
+
+import { accountUsage, type UsageConfig } from "./account-usage";
+import { files } from "./files";
+import { formAIEnabled } from "./assist";
+api.get("/settings/usage", async (c) => {
+  if (!c.get("owner") || c.get("user") !== c.get("owner"))
+    throw new Problem(403, "FORBIDDEN");
+  c.header("Cache-Control", "private, no-store");
+  const env = c.env as Env & UsageConfig & { AI_DAILY_REQUESTS?: string };
+  const now = Date.now(),
+    day = Math.floor(now / 86400000),
+    start = day * 86400000;
+  const [summary, cloud] = await Promise.all([
+    sql(
+      c,
+      `SELECT
+ (SELECT count(*) FROM submissions WHERE created>=? AND test=0 AND deleted IS NULL) AS receipts,
+ (SELECT count(*) FROM deliveries WHERE updated>=? AND state='accepted' AND destination IN (SELECT id FROM destinations WHERE channel='email')) AS emails,
+ (SELECT count(*) FROM deliveries WHERE updated>=? AND state='accepted') AS accepted,
+ (SELECT count(*) FROM deliveries WHERE state='pending') AS pending,
+ (SELECT count(*) FROM deliveries WHERE updated>=? AND (state IN ('unknown','failed') OR mail_status IN ('failed','bounced','rejected'))) AS issues,
+ (SELECT coalesce(sum(views),0) FROM daily_views WHERE day=?) AS views,
+ (SELECT count(*) FROM destinations WHERE channel='email' AND state='active' AND forms_json IS NOT '[]') AS recipients,
+ (SELECT uses FROM ai_budget WHERE day=?) AS ai,
+ (SELECT bytes FROM file_budget WHERE day=?) AS uploads,
+ (SELECT last_cron FROM installation WHERE id=1) AS cron`,
+      start,
+      start,
+      start,
+      start,
+      day,
+      day,
+      day,
+    ).first(),
+    accountUsage(env, now),
+  ]);
+  return c.json({
+    now,
+    summary,
+    cloud,
+    views: viewsEnabled(env),
+    aiLimit: formAIEnabled(env) ? Number(env.AI_DAILY_REQUESTS ?? 5) : 0,
+    uploads: !!files(env),
+  });
+});

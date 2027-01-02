@@ -1,3 +1,5 @@
+import { Usage } from "./usage";
+import { Gauge } from "lucide-react";
 import { Updates } from "./updates";
 import { Setup } from "./setup";
 import "./theme.css";
@@ -81,7 +83,7 @@ function Dashboard({
     ...(["owner", "manager"].includes(project.role)
       ? ["Setup Center", "Members", "Alerts"]
       : []),
-    ...(me.owner ? ["Safety Net", "Updates"] : []),
+    ...(me.owner ? ["Usage", "Safety Net", "Updates"] : []),
   ];
   const slug = (page: string) =>
     page === "Setup Center" ? "setup" : page.toLowerCase().replace(" ", "-");
@@ -231,6 +233,7 @@ function Dashboard({
     return (
       <Studio
         initial={editing}
+        alertRoot={owner ? root : undefined}
         members={members}
         close={() => {
           edit(undefined);
@@ -251,6 +254,7 @@ function Dashboard({
       : []),
     ...(me.owner
       ? [
+          { name: "Usage", icon: Gauge },
           { name: "Safety Net", icon: Activity },
           { name: "Updates", icon: ArrowUpRight },
         ]
@@ -388,6 +392,8 @@ function Dashboard({
                       Alerts:
                         "Set up notifications and check delivery history.",
                       Account: "Protect access and manage your sessions.",
+                      Usage:
+                        "Track this installation and shared Cloudflare allowances.",
                       Updates:
                         "Keep this installation on the latest stable release.",
                       "Safety Net": "Check the health of your installation.",
@@ -428,7 +434,9 @@ function Dashboard({
           {tab === "Setup Center" && manager && (
             <Setup root={root} open={open} owner={me.owner} />
           )}{" "}
-          {tab === "Alerts" && <Notifications root={root} owner={owner} />}
+          {tab === "Alerts" && (
+            <Notifications key={root} root={root} owner={owner} />
+          )}
           {tab === "Account" &&
             (me.access ? (
               <section className="panel stack">
@@ -747,6 +755,7 @@ function Dashboard({
               )}
             </div>
           )}
+          {tab === "Usage" && me.owner && <Usage />}
           {tab === "Updates" && me.owner && <Updates />}
           {tab === "Safety Net" && (
             <div className="panel stack">

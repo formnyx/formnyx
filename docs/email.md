@@ -1,6 +1,6 @@
 # Cloudflare Email alerts
 
-Formnyx sends notifications through Cloudflare Email. Each project has one email destination. The project owner sets it up. Form responses stay in the inbox even when email fails.
+Formnyx sends notifications through Cloudflare Email. Project owners can verify multiple mailboxes and choose which forms each receives. Form responses stay in the inbox even when email fails.
 
 ## Connect your inbox
 
@@ -10,9 +10,22 @@ Formnyx sends notifications through Cloudflare Email. Each project has one email
 4. Enter the verified recipient and click **Save and send verification email**. Open **Verify your Formnyx email alerts**. Enter the eight-character code in Formnyx and choose **Verify and enable**. This separate step confirms mailbox access.
 5. Submit a live form in the same project. Check **Inbox** and the delivery history in **Alerts**. The subject includes the published form name and a short response reference. The body shows the project, UTC time and a sign-in protected link to the response.
 
+## Route alerts to clients
+
+In **Alerts**, choose **+ Add recipient**. Use a descriptive label like “Studio sales” rather than a private email address. Labels appear in project delivery history. Each mailbox needs its own verification. Adding an alert recipient gives no access to the dashboard or the linked response.
+
+- **All project forms** includes forms created later. Set this up separately in each project.
+- **Selected forms only** sends alerts for up to 250 specific forms. New forms stay out. Select the same form for several recipients to send separate messages.
+- **Paused** keeps the connection without sending new response alerts. Additional recipients start paused with answers off. Set the scope before verifying or use **Edit routing → Save routing** later.
+- In a form’s **Settings → Email recipients**, checking or unchecking a verified address saves immediately. Removing one form from an all-project subscription switches to a fixed list of the other current forms. Re-enable all-project routing in Alerts to include future forms again.
+
+Narrowing the scope cancels pending alerts outside that selection. Messages already in transit can still arrive. Expanding a selection does not automatically replay earlier responses. Weekly project digests require the original primary mailbox to have all-project scope. Additional clients do not inherit digests. A deployment restricted to `EMAIL_TO` keeps that restriction.
+
+Apply D1 migration `0014_routing.sql` through the normal deployment process. Existing connections retain their project-wide scope and answer preferences. Check [Usage](limits.md) after enabling multiple recipients.
+
 ### Customize response emails
 
-New email connections include answers by default. For an existing connection the project owner can enable **Alerts → Edit email content → Submitted answers → All submitted fields** without reconnecting. Confirm the verified mailbox is trusted to receive answers from every form in the project. The preference applies at send time, including queued alerts and manual retries. Previously delivered copies remain in the recipient's mailbox even after deletion in Formnyx.
+The first connection includes answers by default. Additional recipients must explicitly be configured to receive answers in the setup screen. For an existing connection the project owner can enable **Alerts → Edit email content → Submitted answers → All submitted fields** without reconnecting. Confirm the verified mailbox is trusted to receive answers from every selected form. The preference applies at send time, including queued alerts and manual retries. Previously delivered copies remain in the recipient's mailbox even after deletion in Formnyx.
 
 Open **Alerts → Edit email content** after verification. Change the subject, opening message and button text, or hide the project name and timestamp. Use `{form}`, `{project}` and `{id}` in the subject and opening message. The preview uses synthetic data. The response link always opens your installation and requires sign-in.
 

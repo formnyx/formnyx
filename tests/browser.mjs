@@ -43,7 +43,7 @@ execFileSync(
 const password = randomBytes(24).toString("hex");
 const passwordSetup = process.argv.includes("--password-setup");
 if (passwordSetup) process.env.FORMNYX_TEST_PASSWORD = password;
-const port = 5273,
+const port = passwordSetup ? 5273 : 5274,
   base = "http://127.0.0.1:" + port;
 const server = await createServer({
   server: { host: "127.0.0.1", port, strictPort: true },
@@ -1107,6 +1107,13 @@ try {
   assert.equal((await latest())[1].rev, firstTwo[1].rev);
   assert.equal((await bulk(firstTwo)).status(), 200);
   assert.ok((await latest()).slice(0, 2).every((x) => x.status === "resolved"));
+  await click("Usage");
+  await page.getByText("Today in Formnyx").waitFor();
+  await capture("usage", true);
+  assert.equal(
+    (await other.request.get(path + "/settings/usage")).status(),
+    403,
+  );
   const alerts = await (
     await ctx.get(path + projectPath + "/notifications")
   ).json();
@@ -1309,6 +1316,79 @@ try {
   await click("Verify and enable");
   await page.getByText("Active", { exact: true }).waitFor();
   assert.equal((await capabilities()).state, "ready");
+  await click("+ Add recipient");
+  await expect(
+    page.locator(".email-setup").getByLabel("Send alerts for"),
+  ).toHaveValue("paused");
+  await expect(
+    page
+      .locator(".email-setup")
+      .getByRole("checkbox", { name: /Include submitted/ }),
+  ).not.toBeChecked();
+  await click("Cancel new recipient");
+  await click("Forms");
+  await page.getByRole("button", { name: "Open studio" }).first().click();
+  await click("Settings");
+  const mailbox = page.locator(".scope-list input[type=checkbox]");
+  await expect(mailbox).toBeChecked();
+  await mailbox.click();
+  await expect(mailbox).not.toBeChecked();
+  await expect(mailbox).toBeEnabled();
+  assert.equal((await capabilities()).state, "needs_action");
+  await mailbox.click();
+  await expect(mailbox).toBeEnabled();
+  await expect
+    .poll(async () => (await settings()).targets[0].forms)
+    .toEqual([form.id]);
+  assert.equal((await capabilities()).state, "ready");
+  await click("Forms");
+  await click("Alerts");
+  await page.getByText(/Edit routing/).click();
+  await page.getByLabel("Send alerts for").selectOption("all");
+  await click("Save routing");
+  await page.getByText("Recipient routing saved.").waitFor();
+  assert.equal((await settings()).targets[0].forms, null);
+  console.log("Studio mailbox pause, reactivation and project routing passed");
+  const scopedMailbox = {
+    channel: "email",
+    nickname: "Client",
+    config: {
+      provider: "native",
+      from: "alerts@example.org",
+      to: "client@example.org",
+    },
+    forms: [form.id],
+  };
+  assert.equal(
+    (
+      await request(notifications, {
+        ...scopedMailbox,
+        forms: ["not-in-project"],
+      })
+    ).status(),
+    422,
+  );
+  const clientResult = await request(notifications, scopedMailbox);
+  assert.equal(clientResult.status(), 201);
+  const routeId = (await clientResult.json()).id;
+  assert.equal((await request(notifications, scopedMailbox)).status(), 409);
+  const routing = notifications + "/" + routeId + "/routing";
+  assert.equal(
+    (await request(routing, { forms: [], revision: 0 })).status(),
+    200,
+  );
+  assert.equal(
+    (await request(routing, { forms: null, revision: 0 })).status(),
+    409,
+  );
+  assert.deepEqual(
+    (await settings()).targets.find((t) => t.id === routeId).forms,
+    [],
+  );
+  assert.equal(
+    (await request(notifications + "/" + routeId + "/disable", {})).status(),
+    200,
+  );
   await page.getByText("Edit email content", { exact: true }).click();
   const editor = page.locator(".mail-editor");
   const subject = editor.getByLabel("Email subject");
@@ -1441,7 +1521,7 @@ try {
   ).json();
   assert.equal(metadata.exportId, permit.exportId);
   assert.equal(metadata.counts.user, 2);
-  assert.equal(metadata.schemaVersion, 13);
+  assert.equal(metadata.schemaVersion, 14);
   assert.equal(
     (await fetch(kitUrl + "page/email_confirmations", { headers: kitHeaders }))
       .status,

@@ -11,7 +11,7 @@ export async function weekly(env: Env & Digest, now: number) {
   const end = Math.floor(now / 86400000) * 86400000;
   const target = await env.DB.prepare(
     `SELECT t.id,t.project,t.channel,t.secret,i.instance FROM destinations t CROSS JOIN installation i
- WHERE i.maintenance=0 AND t.channel='email' AND t.state='active' AND t.project IN (SELECT value FROM json_each(?))
+ WHERE i.maintenance=0 AND t.forms_json IS NULL AND t.digest_owner=1 AND t.channel='email' AND t.state='active' AND t.project IN (SELECT value FROM json_each(?))
  AND NOT EXISTS(SELECT 1 FROM digests WHERE project=t.project AND week>=?) ORDER BY t.project LIMIT 1`,
   )
     .bind(
@@ -26,7 +26,7 @@ export async function weekly(env: Env & Digest, now: number) {
   if (!target) return;
   const t = target;
   const claim = await env.DB.prepare(
-    `INSERT INTO digests(project,week,outcome) SELECT project,?,'unknown' FROM destinations WHERE id=? AND state='active' AND (SELECT maintenance FROM installation WHERE id=1)=0
+    `INSERT INTO digests(project,week,outcome) SELECT project,?,'unknown' FROM destinations WHERE id=? AND forms_json IS NULL AND digest_owner=1 AND state='active' AND (SELECT maintenance FROM installation WHERE id=1)=0
  ON CONFLICT(project) DO UPDATE SET week=excluded.week,outcome='unknown' WHERE digests.week<excluded.week`,
   )
     .bind(end, t.id)
@@ -41,7 +41,7 @@ export async function weekly(env: Env & Digest, now: number) {
   const config = decodeEmail(env, await unseal(env, t.instance, t));
   if (
     !(await env.DB.prepare(
-      "SELECT 1 FROM destinations WHERE id=? AND state='active' AND (SELECT maintenance FROM installation WHERE id=1)=0",
+      "SELECT 1 FROM destinations WHERE id=? AND forms_json IS NULL AND digest_owner=1 AND state='active' AND (SELECT maintenance FROM installation WHERE id=1)=0",
     )
       .bind(t.id)
       .first())

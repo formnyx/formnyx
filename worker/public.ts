@@ -459,7 +459,7 @@ publicApp.post("/f/:id", async (c) => {
   c.executionCtx.waitUntil(
     sql(
       c,
-      "SELECT id FROM deliveries WHERE submission=? AND state='pending' LIMIT 2",
+      "SELECT id FROM deliveries WHERE submission=? AND state='pending' LIMIT 50",
       id,
     )
       .all<{ id: string }>()

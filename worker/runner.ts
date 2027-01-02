@@ -19,7 +19,7 @@ export async function deliver(env: Env, id: string) {
   const target = await env.DB.prepare(
     `SELECT t.id,t.project,t.channel,t.secret,i.instance,i.origin,p.name AS projectName,s.id AS submission,s.created,
  CASE WHEN t.channel='email' THEN s.payload END AS payload,
- CASE WHEN t.channel='email' THEN v.config END AS config FROM destinations t JOIN installation i ON i.id=1 AND i.maintenance=0 JOIN deliveries d ON d.destination=t.id JOIN submissions s ON s.id=d.submission AND s.project=t.project AND s.test=0 JOIN projects p ON p.id=t.project JOIN versions v ON v.id=s.version AND v.form=s.form WHERE t.id=? AND t.state='active' AND d.id=? AND d.fence=? AND d.state='sending' AND d.lease>? AND s.deleted IS NULL AND s.status!='spam'`,
+ CASE WHEN t.channel='email' THEN v.config END AS config FROM destinations t JOIN installation i ON i.id=1 AND i.maintenance=0 JOIN deliveries d ON d.destination=t.id JOIN submissions s ON s.id=d.submission AND s.project=t.project AND s.test=0 JOIN projects p ON p.id=t.project JOIN versions v ON v.id=s.version AND v.form=s.form WHERE t.id=? AND t.state='active' AND (t.forms_json IS NULL OR s.form IN (SELECT value FROM json_each(t.forms_json))) AND d.id=? AND d.fence=? AND d.state='sending' AND d.lease>? AND s.deleted IS NULL AND s.status!='spam'`,
   )
     .bind(claim.destination, id, fence, Date.now() + 8000)
     .first<Destination & ResponseMail & { instance: string }>();

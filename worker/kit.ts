@@ -131,7 +131,7 @@ kit.get("/manifest", async (c) => {
   ).first();
   if (!row) throw new Problem(401, "EXPIRED_EXPORT");
   return c.json({
-    schemaVersion: 13,
+    schemaVersion: 14,
     applicationVersion: installed,
     exportId: row.id,
     installationId: row.instance,

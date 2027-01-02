@@ -14,7 +14,11 @@ import { providers, suggestedSender, type Provider } from "../shared/email";
 import "./notifications.css";
 import { MailEditor } from "./mail-editor";
 import type { MailTemplate } from "../shared/response-mail";
+type Choice = { id: string; name: string; status: string };
 type Target = {
+  nickname?: string;
+  forms: string[] | null;
+  revision: number;
   id: string;
   channel: "email" | "slack";
   state: string;
@@ -33,6 +37,7 @@ type Status = {
   available: { configured: boolean; native: boolean; slack: boolean };
   targets: Target[];
   history: {
+    nickname?: string;
     id: string;
     channel: string;
     state: string;
@@ -89,17 +94,25 @@ export function Notifications({
   const [busy, wait] = useState(false);
   const [info, say] = useState("");
   const [error, fail] = useState("");
-  const email = data?.targets.find((x) => x.channel === "email");
+  const emails = data?.targets.filter((x) => x.channel === "email") ?? [];
+  const email = emails[0];
+  const [adding, add] = useState(false);
+  const [choices, setChoices] = useState<Choice[]>([]);
+  const [selected, select] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (owner)
+      api<{ items: Choice[] }>(path + "/forms")
+        .then((r) => setChoices(r.items))
+        .catch((e) => fail(message(e)));
+  }, [path, owner]);
   const slack = data?.targets.find((x) => x.channel === "slack");
   const [now, setNow] = useState(Date.now);
-  const retryAt = (email?.tested || 0) + 30000;
-  const expires = email?.expires || 0;
   useEffect(() => {
-    const next = retryAt > now ? Math.min(retryAt, now + 1000) : expires;
-    if (next <= now) return;
-    const timer = setTimeout(() => setNow(Date.now()), next - now);
-    return () => clearTimeout(timer);
-  }, [retryAt, expires, now]);
+    if (!data?.targets.some((t) => t.state === "tested" || t.state === "draft"))
+      return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [data]);
   const [issues, filter] = useState(false);
   async function load(only = issues, cursor = "") {
     const next = await api<Status>(
@@ -144,7 +157,10 @@ export function Notifications({
         outcome?: keyof typeof outcomes;
       };
       let result = await api<Result>(path + route, "POST", input);
+      if (route.endsWith("/routing")) say("Recipient routing saved.");
       if (verifyEmail && result.id) {
+        add(false);
+        select(null);
         try {
           result = await api<Result>(
             path + "/" + result.id + "/test",
@@ -173,6 +189,8 @@ export function Notifications({
   function controls(t: Target) {
     const route = "/" + t.id;
     const isMail = t.channel === "email";
+    const expires = t.expires || 0,
+      retryAt = (t.tested || 0) + 30000;
     const locked = (t.attempts ?? 0) >= 5;
     const needsCode =
       isMail && t.state === "tested" && (locked || expires <= now);
@@ -182,14 +200,32 @@ export function Notifications({
         <div className="row">
           <strong className="grow">
             {isMail ? (t.provider ? providers[t.provider] : "Email") : "Slack"}{" "}
+            {t.nickname && " · " + t.nickname}
             {t.recipient && " · " + t.recipient}
           </strong>
           <span className={"badge " + (t.unavailable ? "draft" : t.state)}>
             {t.unavailable
               ? "Reconnect required"
-              : labels[t.state as keyof typeof labels] || t.state}
+              : isMail && t.state === "active" && t.forms?.length === 0
+                ? "Verified · paused"
+                : labels[t.state as keyof typeof labels] || t.state}
           </span>
         </div>
+        {owner && isMail && !t.unavailable && (
+          <Routing
+            key={t.id + t.revision}
+            t={t}
+            choices={choices}
+            busy={busy}
+            save={(forms) =>
+              act(
+                route + "/routing",
+                "Update this mailbox? Pending alerts outside the new selection will be cancelled. In-flight messages can still arrive.",
+                { forms, revision: t.revision },
+              )
+            }
+          />
+        )}
         {isMail &&
           !t.unavailable &&
           t.state === "active" &&
@@ -256,7 +292,8 @@ export function Notifications({
                 />
               </label>
               <small>
-                Enables email for every new live response in this project.
+                Activates the saved selection above. Only live submissions send
+                alerts.
               </small>
               <button disabled={busy} className="primary">
                 Verify and enable
@@ -330,10 +367,35 @@ export function Notifications({
           </span>
           <div className="grow">
             <h3>Email notifications</h3>
-            <p>Get an email when someone submits a live response.</p>
+            <p>
+              Send each client only the responses they need. Verification grants
+              no dashboard access.
+            </p>
           </div>
         </div>
-        {owner && data && (
+        {emails.map((t) => (
+          <div className="stack recipient" key={t.id}>
+            {controls(t)}
+          </div>
+        ))}
+        {owner && email && !data?.available.configured && (
+          <button
+            className="add-recipient"
+            onClick={() => {
+              select([]);
+              add(!adding);
+            }}
+          >
+            {adding ? "Cancel new recipient" : "+ Add recipient"}
+          </button>
+        )}
+        {owner && email && data?.available.configured && (
+          <small>
+            This installation restricts delivery to EMAIL_TO. Ask the operator
+            to review the restriction before adding clients.
+          </small>
+        )}
+        {owner && data && emails.length < 2 && (
           <ol className="steps" aria-label="Email setup progress">
             {["Cloudflare Email", "Verify mailbox", "Active alerts"].map(
               (title, i) => {
@@ -359,7 +421,7 @@ export function Notifications({
           </ol>
         )}
         {data &&
-          (!email ? (
+          (!email || adding ? (
             owner ? (
               <>
                 <form
@@ -371,6 +433,8 @@ export function Notifications({
                     const formData = new FormData(form);
                     const answers = formData.has("answers");
                     formData.delete("answers");
+                    const nickname = String(formData.get("nickname") || "");
+                    formData.delete("nickname");
                     const fields = Object.fromEntries(formData);
                     const native = data.available.native;
                     void act(
@@ -378,6 +442,8 @@ export function Notifications({
                       undefined,
                       {
                         channel: "email",
+                        nickname,
+                        forms: selected,
                         answers,
                         config:
                           native && data.available.configured
@@ -474,7 +540,11 @@ export function Notifications({
                     </div>
                   )}
                   <label className="check">
-                    <input type="checkbox" name="answers" defaultChecked />
+                    <input
+                      type="checkbox"
+                      name="answers"
+                      defaultChecked={!email}
+                    />
                     Include submitted answers in emails
                   </label>
                   <small className="privacy">
@@ -482,6 +552,20 @@ export function Notifications({
                     Check your inbox for an eight-character code. Alerts start
                     only after you verify the code.
                   </small>
+                  <label>
+                    Recipient label
+                    <input
+                      name="nickname"
+                      placeholder="e.g. Acme support"
+                      maxLength={60}
+                      required={!!email}
+                    />
+                  </label>
+                  <Selection
+                    choices={choices}
+                    value={selected}
+                    change={select}
+                  />
                   <div className="row">
                     <Button
                       className="cta"
@@ -497,9 +581,7 @@ export function Notifications({
             ) : (
               <small>The project owner can set up email alerts.</small>
             )
-          ) : (
-            controls(email)
-          ))}
+          ) : null)}
         <small>
           Email copies can include personal information and remain in the
           mailbox after deletion from Formnyx. Private notes and files stay in
@@ -583,7 +665,7 @@ export function Notifications({
         {data?.history.length === 0 && <small>No alerts yet.</small>}
         {data?.history.map((d) => (
           <div className="row alert-actions" key={d.id}>
-            <b>{d.channel}</b>
+            <b>{d.nickname || d.channel}</b>
             <span className="badge">{d.mail_status || d.state}</span>
             <small className="grow">
               {date(d.updated)} · Attempts {d.attempts}
@@ -634,5 +716,167 @@ export function Notifications({
         ))}
       </section>
     </div>
+  );
+}
+
+function Selection({
+  choices,
+  value,
+  change,
+}: {
+  choices: Choice[];
+  value: string[] | null;
+  change: (v: string[] | null) => void;
+}) {
+  const [mode, setMode] = useState(
+    value === null ? "all" : value.length ? "selected" : "paused",
+  );
+  return (
+    <div className="stack">
+      <label>
+        Send alerts for
+        <select
+          value={mode}
+          onChange={(e) => {
+            setMode(e.target.value);
+            change(e.target.value === "all" ? null : []);
+          }}
+        >
+          <option value="all">All project forms, including future forms</option>
+          <option value="selected">Selected forms only</option>
+          <option value="paused">Paused · no responses</option>
+        </select>
+      </label>
+      {mode === "selected" && (
+        <div className="scope-list">
+          {choices.map((c) => (
+            <label key={c.id}>
+              <input
+                type="checkbox"
+                checked={value?.includes(c.id) ?? false}
+                onChange={(e) =>
+                  change(
+                    e.target.checked
+                      ? [...(value ?? []), c.id]
+                      : (value ?? []).filter((id) => id !== c.id),
+                  )
+                }
+              />
+              {c.name} · {c.status}
+            </label>
+          ))}
+          {!value?.length && (
+            <small>Without selected forms this recipient stays paused.</small>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+function Routing({
+  t,
+  choices,
+  busy,
+  save,
+}: {
+  t: Target;
+  choices: Choice[];
+  busy: boolean;
+  save: (v: string[] | null) => void;
+}) {
+  const [value, change] = useState(t.forms);
+  return (
+    <details>
+      <summary>
+        {t.forms === null
+          ? "All project forms"
+          : t.forms.length
+            ? t.forms.length + " selected forms"
+            : "Paused"}{" "}
+        · Edit routing
+      </summary>
+      <div className="stack">
+        <Selection choices={choices} value={value} change={change} />
+        <button
+          disabled={busy || JSON.stringify(t.forms) === JSON.stringify(value)}
+          onClick={() => save(value)}
+        >
+          Save routing
+        </button>
+      </div>
+    </details>
+  );
+}
+export function FormRecipients({ root, id }: { root: string; id: string }) {
+  const path = root + "/notifications";
+  const [targets, set] = useState<Target[]>(),
+    [error, fail] = useState(""),
+    [busy, wait] = useState(false);
+  async function load() {
+    set(
+      (await api<Status>(path)).targets.filter(
+        (t) => t.channel === "email" && t.state === "active" && !t.unavailable,
+      ),
+    );
+  }
+  useEffect(() => {
+    load().catch((e) => fail(message(e)));
+  }, [path]);
+  async function toggle(t: Target) {
+    wait(true);
+    fail("");
+    try {
+      let forms = t.forms;
+      if (forms === null) {
+        if (
+          !confirm(
+            "Switch this mailbox from all project forms to a fixed list of other current forms? Future forms will need to be selected manually.",
+          )
+        )
+          return;
+        forms = (await api<{ items: Choice[] }>(path + "/forms")).items.map(
+          (f) => f.id,
+        );
+      }
+      forms = forms.includes(id)
+        ? forms.filter((f) => f !== id)
+        : [...forms, id];
+      await api(path + "/" + t.id + "/routing", "POST", {
+        forms,
+        revision: t.revision,
+      });
+      await load();
+    } catch (e) {
+      fail(message(e));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <section className="stack">
+      <h4>Email recipients</h4>
+      <small>
+        Changes apply immediately. Unchecking cancels pending alerts for this
+        form. Manage verification and templates in Alerts.
+      </small>
+      {targets === undefined && !error && <small>Loading recipients…</small>}
+      {targets?.length === 0 && (
+        <small>Add and verify a mailbox in Alerts to get started.</small>
+      )}
+      <div className="scope-list">
+        {targets?.map((t) => (
+          <label key={t.id}>
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={t.forms === null || t.forms.includes(id)}
+              onChange={() => toggle(t)}
+            />
+            {t.nickname} {t.recipient} {t.forms === null ? "· All forms" : ""}
+          </label>
+        ))}
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </section>
   );
 }

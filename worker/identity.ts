@@ -186,7 +186,7 @@ export async function checkInstallation(c: C) {
   // Verify the current schema before the first claim and during readiness probes.
   if (!row.owner || c.req.path === "/healthz")
     await c.env.DB.prepare(
-      "SELECT setup_link FROM formnyx_setup UNION ALL SELECT id FROM versions INDEXED BY version_history UNION ALL SELECT mail_status FROM deliveries LIMIT 0",
+      "SELECT setup_link FROM formnyx_setup UNION ALL SELECT id FROM versions INDEXED BY version_history UNION ALL SELECT mail_status FROM deliveries UNION ALL SELECT routing_rev FROM destinations LIMIT 0",
     ).run();
   return row;
 }
