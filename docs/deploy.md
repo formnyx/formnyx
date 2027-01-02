@@ -1,5 +1,9 @@
 # Deploy Formnyx to Cloudflare
 
+## Check schedule capacity before deploying
+
+Reserve one Cron Trigger for each installation. If Cloudflare reports a partial trigger update, the site may already be reachable. Keep the existing Worker, D1, queue and secrets. Check **Settings → Triggers** for the five-minute schedule and the queue consumer. Resolve the account limit before retrying the same deployment. Leave other installations untouched. A reachable site alone does not verify recovery cleanup, retention, delivery retries or digests. See [Cloudflare account limits](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits).
+
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/formnyx/formnyx)
 
 **No terminal or keys required.** Formnyx creates the private keys on the first deploy. Choose a unique owner password during deployment. Only someone who knows it can create the first account. Start with fictional data during preview.

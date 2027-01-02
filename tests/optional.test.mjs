@@ -335,21 +335,22 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   env.AI.run = async (model, options) => {
     usedModel = model;
     modelInput = options;
-    return {
-      response: JSON.stringify({
-        ...cfg,
-        fields: [
-          ...cfg.fields,
-          { label: "E-mail", type: "Email", required: "true" },
-          { label: "Session", type: "dropdown", options: ["AM", "PM"] },
-          { label: "Days", type: "checkboxes", options: ["Sat", "Sun"] },
-          { label: "姓名", type: "text" },
-        ],
-        origins: ["https://example.org"],
-        rules: [{}],
-        autoAssign: "other",
-      }),
-    };
+    const content = JSON.stringify({
+      ...cfg,
+      fields: [
+        ...cfg.fields,
+        { label: "E-mail", type: "Email", required: "true" },
+        { label: "Session", type: "dropdown", options: ["AM", "PM"] },
+        { label: "Days", type: "checkboxes", options: ["Sat", "Sun"] },
+        { label: "姓名", type: "text" },
+      ],
+      origins: ["https://example.org"],
+      rules: [{}],
+      autoAssign: "other",
+    });
+    return model.includes("granite")
+      ? { choices: [{ message: { content }, finish_reason: "stop" }] }
+      : { response: content };
   };
   // A new UTC day on the standard build enables drafts without enabling inbox AI.
   delete env.AI_DAILY_REQUESTS;
@@ -391,6 +392,16 @@ test("optional owner, scoped inbox, files, request counts and AI run on isolated
   assert.equal(modelInput.max_tokens, 1024);
   const count = () => db.prepare("SELECT COUNT(*) n FROM forms").get().n;
   const prior = count();
+  env.AI.run = async () => ({
+    choices: [
+      {
+        message: { content: JSON.stringify(generated) },
+        finish_reason: "length",
+      },
+    ],
+  });
+  assert.equal((await req(generate, input)).status, 422);
+  assert.equal(count(), prior);
   let calls = 0;
   env.AI.run = async () => {
     calls++;

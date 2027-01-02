@@ -9,6 +9,14 @@ const button = "https://deploy.workers.cloudflare.com/?url=" + base;
 for (const file of ["README.md", "docs/deploy.md", "site/index.html"])
   assert.ok(read(file).includes(button), "Missing deploy target in " + file);
 const pkg = JSON.parse(read("package.json"));
+const lock = JSON.parse(read("package-lock.json"));
+assert.equal(lock.version, pkg.version);
+assert.equal(lock.packages[""].version, pkg.version);
+assert.ok(
+  read("shared/update.ts").includes(
+    `export const installed = "${pkg.version}";`,
+  ),
+);
 const wrangler = JSON.parse(
   read("wrangler.jsonc").replace(/,(\s*[}\]])/g, "$1"),
 );

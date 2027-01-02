@@ -1,6 +1,6 @@
 {
   "name": "formnyx",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Open-source form builder, HTML form backend and shared inbox for Cloudflare Workers, with Cloudflare Email notifications.",
   "scripts": {
     "setup": "node scripts/setup.mjs && wrangler types && wrangler d1 migrations apply DB --local",

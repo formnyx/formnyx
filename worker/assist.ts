@@ -152,7 +152,10 @@ api.post("/projects/:p/generate-form", async (c) => {
               ...textRequest,
               response_format: { type: "json_schema", json_schema: guide },
             })
-    ) as { response?: unknown };
+    ) as {
+      response?: unknown;
+      choices?: { message?: { content?: unknown }; finish_reason?: string }[];
+    };
   } catch {
     throw new Problem(
       503,
@@ -164,7 +167,13 @@ api.post("/projects/:p/generate-form", async (c) => {
   }
   if (!(await permit())) throw new Problem(404, "NOT_FOUND");
   try {
-    return c.json(parseDraft(result.response ?? result));
+    // Granite uses a chat completion envelope. Never publish a partial draft.
+    const choice = result.choices?.[0];
+    if (choice?.finish_reason && choice.finish_reason !== "stop")
+      throw Error("Incomplete form");
+    return c.json(
+      parseDraft(result.response ?? choice?.message?.content ?? result),
+    );
   } catch {
     throw new Problem(
       422,

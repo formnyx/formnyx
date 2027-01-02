@@ -43,7 +43,7 @@ class Fixture(Source):
             self.started = True
             return self.grant
         if path == "kit/manifest":
-            return dict(schemaVersion=self.schema_version,applicationVersion="0.1.0",started=1000,
+            return dict(schemaVersion=self.schema_version,applicationVersion=getattr(self, "application_version", "0.1.0"),started=1000,
                         exportId=self.grant["exportId"],installationId=self.grant["installationId"],counts={k:len(v) for k,v in self.rows.items()})
         if path.startswith("kit/page"):
             rows = self.rows[path.split("/")[2].split("?")[0]]
@@ -165,7 +165,13 @@ class Recovery(unittest.TestCase):
         key, wrong, kit, db = [f / name for name in ("key", "wrong", "backup.age", "restored.sqlite")]
         for identity in (key, wrong):
             subprocess.run(["age-keygen", "-o", str(identity)], check=True, capture_output=True)
-        create(self.source, "test", "", kit, key)
+        self.source.application_version = "9.9.9"
+        with self.assertRaises(ValueError):
+            create(self.source, "test", "", kit, key)
+        self.assertFalse(kit.exists())
+        self.source.application_version = "1.0.0"
+        manifest = create(self.source, "test", "", kit, key)
+        self.assertEqual(manifest["applicationVersion"], "1.0.0")
         self.assertTrue(self.source.closed)
         verify(kit, key, f, db)
         with contextlib.closing(sqlite3.connect(db)) as con:

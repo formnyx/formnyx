@@ -1,3 +1,4 @@
+import { installed } from "../shared/update";
 import { Hono } from "hono";
 import { z } from "zod";
 import { api } from "./identity";
@@ -131,7 +132,7 @@ kit.get("/manifest", async (c) => {
   if (!row) throw new Problem(401, "EXPIRED_EXPORT");
   return c.json({
     schemaVersion: 13,
-    applicationVersion: "0.1.0",
+    applicationVersion: installed,
     exportId: row.id,
     installationId: row.instance,
     started: row.started,

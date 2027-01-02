@@ -1,5 +1,13 @@
 # Verification record
 
+## 2 January 2027 · v1.0.0 candidate
+
+An isolated Wrangler install used dedicated Free D1 and Queues resources, separate rate limits and a temporary request gate around the built Worker. No live customer data. Password-only claim returned 201. After a redeploy and removing the setup secret, sign-in returned 200 and both submissions remained. Encrypted recovery restored one synthetic receipt before the AI fix and two after redeploy into fresh offline SQLite databases (application 1.0.0, schema 13). This tests export and offline recovery, not production cutover.
+
+Granite initially returned HTTP 422. A synthetic diagnostic showed chat completion content with 78 input and 88 output tokens. The fixed Worker and Mistral each produced a single required email field for the waitlist prompt. Both drafts published. Each form returned preflight 204 with the supplied cross-site origin, first POST 201 and duplicate 200 with one receipt. These were API requests with explicit Origin. The complete hosted quality matrix, image inference and the original external tester are unverified.
+
+Cloudflare accepted a verification email and D1 recorded tested. Mailbox arrival and an enabled alert remain unconfirmed. The first deploy uploaded code but failed to attach its five-minute schedule because all five account slots were occupied. The sandbox alone ran without cron for the tests above. Keep the default schedule for real installations. Before stable release, repeat the [installation checks](../todo.md) with one slot available, confirm scheduled cleanup and delivery, and review CI and the release lock. No paid changes or other Worker changes.
+
 ## 1 January 2027 · AI draft quality and sharing
 
 60 Node tests passed. The production build, binding dry run and local site check passed. Both Chrome setup flows passed with synthetic data. The password setup run also checked that the published contact form exposed the expected three field keys and email type under Share. The Python suite initially skipped four encryption cases. A separate run with age 1.4.0 passed all 14. See [draft validation, example token counts and remaining hosted checks](ai.md). Provider output was simulated. No hosted inference, deployment, real email or release was performed.

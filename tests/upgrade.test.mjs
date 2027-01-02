@@ -74,7 +74,7 @@ test("A pinned update preserves the installation config and rejects custom sourc
   release("0.1.0");
   const first = git("rev-parse", "HEAD");
   write("src/fixture", "new");
-  release("0.2.0");
+  release("1.0.0");
   const revision = git("rev-parse", "HEAD");
   git("switch", "-c", "installation", first);
   write("package.json", '{"name":"example-installation","type":"module"}');
@@ -86,10 +86,10 @@ test("A pinned update preserves the installation config and rejects custom sourc
       "--input-type=module",
       "-e",
       "import {applyRelease} from '" +
-        pathToFileURL(script).href +
+        pathToFileURL(join(dir, "scripts/update.mjs")).href +
         "';applyRelease('" +
         revision +
-        "','0.2.0')",
+        "','1.0.0')",
     );
   apply();
   assert.equal(

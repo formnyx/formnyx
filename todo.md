@@ -1,5 +1,12 @@
 # Formnyx build checklist
 
+## 1.0 release order
+
+1. Align package, runtime and backup versions. Verify legacy and current encrypted restore and refusal of unknown formats.
+2. Run the full local suite in Chrome, validate the staged update lock and verify GitHub CI for that exact tree.
+3. Exercise isolated Free installation, owner claim, submission, email, upgrade and restore. Keep unverified optional integrations experimental.
+4. Publish v1.0.0 only after core checks pass. Verify the public release resolves to the tested commit and the update checker sees it.
+
 Follow in order. Mark work complete only after recording the test and result in [evidence](verification/evidence.md). A local check cannot close a live gate. Keep credentials and private submission data out of commits.
 
 ## Form creation and setup
